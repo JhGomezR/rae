@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import type { Ajustes, Informe } from './tipos';
 
 interface Props {
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function EditorInforme({ informe: i, periodoId, onGuardado }: Props) {
+  const { puede } = usePermisos();
   const inicial: Ajustes = {
     programa: i.programa,
     lugar: i.lugar,
@@ -45,6 +47,7 @@ export function EditorInforme({ informe: i, periodoId, onGuardado }: Props) {
     }
   };
 
+  if (!puede('informes.editar')) return null;
   return (
     <details className="card">
       <summary className="cursor-pointer font-semibold">Ajustar datos y redacción</summary>

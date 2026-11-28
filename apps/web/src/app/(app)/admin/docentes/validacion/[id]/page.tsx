@@ -24,6 +24,7 @@ import { EditorEjecucion } from '@/components/informes-docentes/EditorEjecucion'
 import { EditorProgramador } from '@/components/informes-docentes/EditorProgramador';
 import { Encabezado, Estado } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 const nombreVinculacion = (v: string | null) =>
   v ? (VINCULACIONES[v as Vinculacion] ?? v) : 'sin vinculación';
@@ -38,6 +39,7 @@ export default function PaginaRevision() {
   } = useDatos<InformeDetalle<DatosAgenda | DatosCatedra | DatosEjecucion | DatosProgramador>>(
     id ? `/validacion-informes/${id}` : null,
   );
+  const { puede } = usePermisos();
   const [observacion, setObservacion] = useState('');
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -88,7 +90,11 @@ export default function PaginaRevision() {
                   nombre={`${i.titulo} - ${i.docente.nombreCompleto}`}
                 />
               </div>
-              {i.estado === 'ENTREGADO' || i.estado === 'APROBADO' ? (
+              {!puede('validacion.editar') ? (
+                <p className="text-sm text-muted">
+                  Tu rol puede consultar este informe, pero no aprobarlo ni pedir ajustes.
+                </p>
+              ) : i.estado === 'ENTREGADO' || i.estado === 'APROBADO' ? (
                 <>
                   <label className="block text-sm font-semibold">
                     Observaciones, ajustes o cambios

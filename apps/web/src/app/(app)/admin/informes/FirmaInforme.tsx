@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import type { Configuracion } from './tipos';
 
 export function FirmaInforme({
@@ -11,6 +12,7 @@ export function FirmaInforme({
   config: Configuracion;
   onCambio: (c: Configuracion) => void;
 }) {
+  const { puede } = usePermisos();
   const [nombre, setNombre] = useState(config.nombre);
   const [cargo, setCargo] = useState(config.cargo);
   const [aviso, setAviso] = useState('');
@@ -40,6 +42,7 @@ export function FirmaInforme({
     );
   };
 
+  if (!puede('informes.editar')) return null;
   return (
     <details className="card" open={!config.nombre}>
       <summary className="cursor-pointer font-semibold">Responsable y firma</summary>

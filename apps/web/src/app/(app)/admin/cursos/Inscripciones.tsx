@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { SinDatos } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 interface Inscripcion {
   id: number;
@@ -18,6 +19,7 @@ export function Inscripciones({
   onCambio: () => Promise<void>;
 }) {
   const { datos, error, recargar } = useDatos<Inscripcion[]>(`/cursos/${cursoId}/inscripciones`);
+  const { puede } = usePermisos();
   const [documento, setDocumento] = useState('');
   const [aviso, setAviso] = useState('');
 
@@ -41,25 +43,27 @@ export function Inscripciones({
 
   return (
     <div className="space-y-3 rounded-lg bg-surface-2 p-3">
-      <form onSubmit={inscribir} className="flex flex-wrap items-end gap-2">
-        <label className="text-sm font-semibold">
-          Inscribir por documento
-          <input
-            className="input mt-1 font-normal"
-            inputMode="numeric"
-            required
-            pattern="\d{5,20}"
-            value={documento}
-            onChange={(e) => setDocumento(e.target.value)}
-          />
-        </label>
-        <button className="btn">Inscribir</button>
-        {aviso && (
-          <span role="status" className="text-sm text-muted">
-            {aviso}
-          </span>
-        )}
-      </form>
+      {puede('cursos.crear') && (
+        <form onSubmit={inscribir} className="flex flex-wrap items-end gap-2">
+          <label className="text-sm font-semibold">
+            Inscribir por documento
+            <input
+              className="input mt-1 font-normal"
+              inputMode="numeric"
+              required
+              pattern="\d{5,20}"
+              value={documento}
+              onChange={(e) => setDocumento(e.target.value)}
+            />
+          </label>
+          <button className="btn">Inscribir</button>
+          {aviso && (
+            <span role="status" className="text-sm text-muted">
+              {aviso}
+            </span>
+          )}
+        </form>
+      )}
       {error && (
         <p role="alert" className="text-sm text-err">
           {error}
@@ -81,20 +85,22 @@ export function Inscripciones({
                   {i.activa ? '' : ' · retirado'}
                 </span>
               </span>
-              <button
-                className="btn shrink-0"
-                onClick={() =>
-                  void correr(
-                    () =>
-                      api(`/cursos/${cursoId}/inscripciones/${i.id}`, 'PATCH', {
-                        activa: !i.activa,
-                      }),
-                    i.activa ? 'Estudiante retirado del curso.' : 'Estudiante reincorporado.',
-                  )
-                }
-              >
-                {i.activa ? 'Retirar' : 'Reincorporar'}
-              </button>
+              {puede('cursos.editar') && (
+                <button
+                  className="btn shrink-0"
+                  onClick={() =>
+                    void correr(
+                      () =>
+                        api(`/cursos/${cursoId}/inscripciones/${i.id}`, 'PATCH', {
+                          activa: !i.activa,
+                        }),
+                      i.activa ? 'Estudiante retirado del curso.' : 'Estudiante reincorporado.',
+                    )
+                  }
+                >
+                  {i.activa ? 'Retirar' : 'Reincorporar'}
+                </button>
+              )}
             </li>
           ))}
         </ul>

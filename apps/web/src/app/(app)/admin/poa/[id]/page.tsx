@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Fragment, useState } from 'react';
 import { Encabezado, Estado } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import { FormEncabezado } from '../FormEncabezado';
 import { PanelDesempeno } from '../PanelDesempeno';
 import { Descargas } from '../SelectorPoa';
@@ -47,6 +48,7 @@ export default function PaginaDetallePoa() {
   const [pestana, setPestana] = useState<Pestana>('actividades');
   const [panel, setPanel] = useState<Panel>(null);
   const [aviso, setAviso] = useState('');
+  const { puede } = usePermisos();
 
   const abrir = (a: Actividad, tipo: 'editar' | 'seguimiento') =>
     setPanel(panel?.id === a.id && panel.tipo === tipo ? null : { id: a.id, tipo });
@@ -97,19 +99,21 @@ export default function PaginaDetallePoa() {
 
           {pestana === 'actividades' && (
             <div className="space-y-4">
-              <details className="card">
-                <summary className="cursor-pointer font-semibold">Nueva actividad</summary>
-                <div className="mt-3">
-                  <FormActividad
-                    poaId={p.id}
-                    siguienteNumero={Math.max(0, ...p.actividades.map((a) => a.numero)) + 1}
-                    onListo={async () => {
-                      setAviso('Actividad agregada.');
-                      await recargar();
-                    }}
-                  />
-                </div>
-              </details>
+              {puede('poa.crear') && (
+                <details className="card">
+                  <summary className="cursor-pointer font-semibold">Nueva actividad</summary>
+                  <div className="mt-3">
+                    <FormActividad
+                      poaId={p.id}
+                      siguienteNumero={Math.max(0, ...p.actividades.map((a) => a.numero)) + 1}
+                      onListo={async () => {
+                        setAviso('Actividad agregada.');
+                        await recargar();
+                      }}
+                    />
+                  </div>
+                </details>
+              )}
               {!p.actividades.length ? (
                 <p className="card text-muted">No existen datos para esta sección.</p>
               ) : (
@@ -169,18 +173,27 @@ export default function PaginaDetallePoa() {
                                     }
                                     onClick={() => abrir(a, 'seguimiento')}
                                   >
-                                    Seguimiento
+                                    {puede('poa.editar') ? 'Seguimiento' : 'Ver seguimiento'}
                                   </button>
-                                  <button
-                                    className="btn"
-                                    aria-expanded={panel?.id === a.id && panel.tipo === 'editar'}
-                                    onClick={() => abrir(a, 'editar')}
-                                  >
-                                    Editar
-                                  </button>
-                                  <button className="btn" onClick={() => void activar(a.id, false)}>
-                                    Inactivar
-                                  </button>
+                                  {puede('poa.editar') && (
+                                    <>
+                                      <button
+                                        className="btn"
+                                        aria-expanded={
+                                          panel?.id === a.id && panel.tipo === 'editar'
+                                        }
+                                        onClick={() => abrir(a, 'editar')}
+                                      >
+                                        Editar
+                                      </button>
+                                      <button
+                                        className="btn"
+                                        onClick={() => void activar(a.id, false)}
+                                      >
+                                        Inactivar
+                                      </button>
+                                    </>
+                                  )}
                                 </span>
                               </td>
                             </tr>
@@ -225,9 +238,11 @@ export default function PaginaDetallePoa() {
                         <span>
                           {a.numero}. {a.actividad}
                         </span>
-                        <button className="btn" onClick={() => void activar(a.id, true)}>
-                          Activar
-                        </button>
+                        {puede('poa.editar') && (
+                          <button className="btn" onClick={() => void activar(a.id, true)}>
+                            Activar
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>

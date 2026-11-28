@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 export interface Pregunta {
   nivel: 'ESTUDIANTE' | 'DOCENTE';
@@ -57,6 +58,7 @@ function EditorPregunta({
   const [enunciado, setEnunciado] = useState(base?.enunciado ?? '');
   const [opciones, setOpciones] = useState<string[]>(base?.opciones ?? ['', '', '', '']);
   const [correcta, setCorrecta] = useState(base?.indiceCorrecta ?? 0);
+  const editar = usePermisos().puede('curriculo.editar');
   const guardar = () =>
     correr(
       () =>
@@ -69,7 +71,7 @@ function EditorPregunta({
       onAviso,
     );
   return (
-    <fieldset className="space-y-2 rounded-lg bg-surface-2 p-3">
+    <fieldset disabled={!editar} className="space-y-2 rounded-lg bg-surface-2 p-3">
       <legend className="px-1 text-sm font-semibold">
         Pregunta para {nivel === 'DOCENTE' ? 'docentes' : 'estudiantes'}
       </legend>
@@ -97,9 +99,11 @@ function EditorPregunta({
           />
         </div>
       ))}
-      <button type="button" className="btn" onClick={() => void guardar()}>
-        Guardar pregunta
-      </button>
+      {editar && (
+        <button type="button" className="btn" onClick={() => void guardar()}>
+          Guardar pregunta
+        </button>
+      )}
     </fieldset>
   );
 }
@@ -115,6 +119,7 @@ export function EditorItem({
 }) {
   const [texto, setTexto] = useState(item.texto);
   const [capacidad, setCapacidad] = useState(item.capacidad);
+  const editar = usePermisos().puede('curriculo.editar');
   const guardar = (cambio: Partial<Pick<Item, 'texto' | 'capacidad' | 'activo'>>, ok: string) =>
     correr(() => api(`/curriculo/items/${item.id}`, 'PUT', cambio), ok, onAviso, onCambio);
   return (
@@ -124,7 +129,7 @@ export function EditorItem({
       >
         {item.capacidad || item.texto}
       </summary>
-      <div className="mt-3 space-y-3">
+      <fieldset disabled={!editar} className="mt-3 min-w-0 space-y-3">
         <label className="block text-sm font-semibold">
           Texto del syllabus
           <textarea
@@ -145,46 +150,48 @@ export function EditorItem({
             onChange={(e) => setCapacidad(e.target.value)}
           />
         </label>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className="btn"
-            onClick={() => void guardar({ texto, capacidad }, 'Cambios guardados.')}
-          >
-            Guardar
-          </button>
-          {item.activo ? (
+        {editar && (
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               className="btn"
-              onClick={() => {
-                if (
-                  window.confirm(
-                    '¿Eliminar este ítem? Dejará de preguntarse; las respuestas ya guardadas se conservan.',
+              onClick={() => void guardar({ texto, capacidad }, 'Cambios guardados.')}
+            >
+              Guardar
+            </button>
+            {item.activo ? (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      '¿Eliminar este ítem? Dejará de preguntarse; las respuestas ya guardadas se conservan.',
+                    )
                   )
-                )
-                  void guardar({ activo: false }, 'Ítem eliminado.');
-              }}
-            >
-              Eliminar
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => void guardar({ activo: true }, 'Ítem restaurado.')}
-            >
-              Restaurar
-            </button>
-          )}
-        </div>
+                    void guardar({ activo: false }, 'Ítem eliminado.');
+                }}
+              >
+                Eliminar
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void guardar({ activo: true }, 'Ítem restaurado.')}
+              >
+                Restaurar
+              </button>
+            )}
+          </div>
+        )}
         {item.activo && (
           <div className="grid gap-3 lg:grid-cols-2">
             <EditorPregunta item={item} nivel="ESTUDIANTE" onAviso={onAviso} />
             <EditorPregunta item={item} nivel="DOCENTE" onAviso={onAviso} />
           </div>
         )}
-      </div>
+      </fieldset>
     </details>
   );
 }
@@ -204,6 +211,7 @@ export function NuevoItem({
   onAviso: Aviso;
   onCambio: () => Promise<void>;
 }) {
+  const { puede } = usePermisos();
   const [texto, setTexto] = useState('');
   const [capacidad, setCapacidad] = useState('');
   const crear = (e: FormEvent) => {
@@ -225,6 +233,7 @@ export function NuevoItem({
       },
     );
   };
+  if (!puede('curriculo.crear')) return null;
   return (
     <details className="mt-2">
       <summary className="cursor-pointer text-sm font-semibold text-primary">+ {etiqueta}</summary>
@@ -269,8 +278,10 @@ export function EditorCompetencia({
   const [codigo, setCodigo] = useState(c.codigo ?? '');
   const [titulo, setTitulo] = useState(c.tituloCorto);
   const [texto, setTexto] = useState(c.texto);
+  const { puede } = usePermisos();
   const guardar = (cambio: Record<string, unknown>, ok: string) =>
     correr(() => api(`/curriculo/competencias/${c.id}`, 'PUT', cambio), ok, onAviso, onCambio);
+  if (!puede('curriculo.editar')) return null;
   return (
     <details className="text-sm">
       <summary className="cursor-pointer text-primary">Editar competencia</summary>
@@ -352,6 +363,7 @@ export function NuevaCompetencia({
   onAviso: Aviso;
   onCambio: () => Promise<void>;
 }) {
+  const { puede } = usePermisos();
   const [codigo, setCodigo] = useState('');
   const [titulo, setTitulo] = useState('');
   const [texto, setTexto] = useState('');
@@ -379,6 +391,7 @@ export function NuevaCompetencia({
     );
   };
   const prefijo = tipo === 'GENERICA' ? 'CG' : 'CE';
+  if (!puede('curriculo.crear')) return null;
   return (
     <details className="mt-4 border-t border-line pt-3">
       <summary className="cursor-pointer text-sm font-semibold text-primary">

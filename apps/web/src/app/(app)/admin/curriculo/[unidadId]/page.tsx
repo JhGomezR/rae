@@ -6,6 +6,7 @@ import { useParams } from 'next/navigation';
 import { useState } from 'react';
 import { Encabezado, Estado } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import {
   type Competencia,
   EditorCompetencia,
@@ -38,6 +39,7 @@ function DatosUnidad({
   const [nombre, setNombre] = useState(u.nombre);
   const [semestre, setSemestre] = useState(String(u.semestre));
   const [ciclo, setCiclo] = useState(u.ciclo);
+  const { puede } = usePermisos();
   const guardar = async (cambio: Record<string, unknown>, ok: string) => {
     try {
       await api(`/curriculo/unidades/${u.id}`, 'PATCH', cambio);
@@ -62,6 +64,7 @@ function DatosUnidad({
       onAviso(e instanceof Error ? e.message : 'No se pudo restaurar.');
     }
   };
+  if (!puede('curriculo.editar')) return null;
   return (
     <details className="card mb-4">
       <summary className="cursor-pointer font-semibold">Datos de la unidad</summary>

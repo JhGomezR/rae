@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import { MESES, MESES_LARGOS, pctPoa, pesos, type Actividad } from '../tipos';
 
 /** Reporte mensual de una actividad: avance acumulado, logro, evidencia y presupuesto ejecutado. */
@@ -14,6 +15,7 @@ export function Seguimiento({
   mesSugerido: number;
   onListo: () => Promise<void>;
 }) {
+  const { puede } = usePermisos();
   const previo = (m: number) => actividad.seguimientos.find((s) => s.mes === m);
   const inicial = (m: number) => {
     const s = previo(m);
@@ -63,83 +65,85 @@ export function Seguimiento({
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <form onSubmit={(e) => void guardar(e)} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm font-semibold">
-            Mes del reporte
-            <select
-              className="input mt-1 font-normal"
-              value={mes}
-              onChange={(e) => cambiarMes(Number(e.target.value))}
-            >
-              {MESES_LARGOS.map((m, i) => (
-                <option key={m} value={i + 1}>
-                  {m}
-                  {actividad.meses.includes(i + 1) ? ' · programado' : ''}
-                  {previo(i + 1) ? ' · reportado' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="text-sm font-semibold">
-            Avance acumulado: {v.avance} %
-            <input
-              className="mt-3 w-full accent-[var(--primary)]"
-              type="range"
-              min={0}
-              max={100}
-              step={5}
-              value={v.avance}
-              onChange={(e) => setV({ ...v, avance: Number(e.target.value) })}
+      {puede('poa.editar') && (
+        <form onSubmit={(e) => void guardar(e)} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-semibold">
+              Mes del reporte
+              <select
+                className="input mt-1 font-normal"
+                value={mes}
+                onChange={(e) => cambiarMes(Number(e.target.value))}
+              >
+                {MESES_LARGOS.map((m, i) => (
+                  <option key={m} value={i + 1}>
+                    {m}
+                    {actividad.meses.includes(i + 1) ? ' · programado' : ''}
+                    {previo(i + 1) ? ' · reportado' : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-sm font-semibold">
+              Avance acumulado: {v.avance} %
+              <input
+                className="mt-3 w-full accent-[var(--primary)]"
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={v.avance}
+                onChange={(e) => setV({ ...v, avance: Number(e.target.value) })}
+              />
+            </label>
+          </div>
+          <label className="block text-sm font-semibold">
+            Logro del mes
+            <textarea
+              className="input mt-1 min-h-20 font-normal"
+              required
+              maxLength={2000}
+              value={v.logro}
+              onChange={(e) => setV({ ...v, logro: e.target.value })}
             />
           </label>
-        </div>
-        <label className="block text-sm font-semibold">
-          Logro del mes
-          <textarea
-            className="input mt-1 min-h-20 font-normal"
-            required
-            maxLength={2000}
-            value={v.logro}
-            onChange={(e) => setV({ ...v, logro: e.target.value })}
-          />
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm font-semibold">
-            Evidencia (enlace o descripción)
-            <input
-              className="input mt-1 font-normal"
-              maxLength={500}
-              value={v.evidencia}
-              onChange={(e) => setV({ ...v, evidencia: e.target.value })}
-            />
-          </label>
-          <label className="text-sm font-semibold">
-            Presupuesto ejecutado en el mes (COP)
-            <input
-              className="input mt-1 font-normal"
-              type="number"
-              min={0}
-              step="any"
-              value={v.ejecutado}
-              onChange={(e) => setV({ ...v, ejecutado: e.target.value })}
-            />
-          </label>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <button className="btn btn-primary">Guardar seguimiento</button>
-          {aviso && (
-            <p role="status" className="text-sm text-muted">
-              {aviso}
-            </p>
-          )}
-          {error && (
-            <p role="alert" className="text-sm text-err">
-              {error}
-            </p>
-          )}
-        </div>
-      </form>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-semibold">
+              Evidencia (enlace o descripción)
+              <input
+                className="input mt-1 font-normal"
+                maxLength={500}
+                value={v.evidencia}
+                onChange={(e) => setV({ ...v, evidencia: e.target.value })}
+              />
+            </label>
+            <label className="text-sm font-semibold">
+              Presupuesto ejecutado en el mes (COP)
+              <input
+                className="input mt-1 font-normal"
+                type="number"
+                min={0}
+                step="any"
+                value={v.ejecutado}
+                onChange={(e) => setV({ ...v, ejecutado: e.target.value })}
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <button className="btn btn-primary">Guardar seguimiento</button>
+            {aviso && (
+              <p role="status" className="text-sm text-muted">
+                {aviso}
+              </p>
+            )}
+            {error && (
+              <p role="alert" className="text-sm text-err">
+                {error}
+              </p>
+            )}
+          </div>
+        </form>
+      )}
       <div>
         <p className="mb-2 text-sm font-semibold">Historial</p>
         {!actividad.seguimientos.length ? (
@@ -153,12 +157,16 @@ export function Seguimiento({
                     {MESES[s.mes - 1]} · {pctPoa(s.avance)}
                   </strong>
                   <span className="flex gap-2">
-                    <button type="button" className="btn" onClick={() => cambiarMes(s.mes)}>
-                      Editar
-                    </button>
-                    <button type="button" className="btn" onClick={() => void quitar(s.mes)}>
-                      Quitar
-                    </button>
+                    {puede('poa.editar') && (
+                      <button type="button" className="btn" onClick={() => cambiarMes(s.mes)}>
+                        Editar
+                      </button>
+                    )}
+                    {puede('poa.eliminar') && (
+                      <button type="button" className="btn" onClick={() => void quitar(s.mes)}>
+                        Quitar
+                      </button>
+                    )}
                   </span>
                 </div>
                 <p className="mt-1 whitespace-pre-line">{s.logro}</p>

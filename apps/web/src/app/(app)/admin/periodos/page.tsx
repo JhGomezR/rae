@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { Encabezado, Estado, SinDatos } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 interface Periodo {
   id: number;
@@ -18,6 +19,7 @@ const aFecha = (v: string | null) => (v ? v.slice(0, 10) : '');
 
 export default function PeriodosPage() {
   const { datos, error, cargando, recargar } = useDatos<Periodo[]>('/periodos');
+  const { puede } = usePermisos();
   const [codigo, setCodigo] = useState('');
   const [aviso, setAviso] = useState('');
 
@@ -46,20 +48,22 @@ export default function PeriodosPage() {
         titulo="Periodos"
         texto="Solo un periodo está activo. Al abrir un momento se avisa por correo."
       />
-      <form onSubmit={crear} className="card mb-4 flex flex-wrap items-end gap-3">
-        <label className="text-sm font-semibold">
-          Nuevo periodo
-          <input
-            className="input mt-1 font-normal"
-            placeholder="2027-1"
-            pattern="\d{4}-[12]"
-            required
-            value={codigo}
-            onChange={(e) => setCodigo(e.target.value)}
-          />
-        </label>
-        <button className="btn btn-primary">Crear</button>
-      </form>
+      {puede('periodos.crear') && (
+        <form onSubmit={crear} className="card mb-4 flex flex-wrap items-end gap-3">
+          <label className="text-sm font-semibold">
+            Nuevo periodo
+            <input
+              className="input mt-1 font-normal"
+              placeholder="2027-1"
+              pattern="\d{4}-[12]"
+              required
+              value={codigo}
+              onChange={(e) => setCodigo(e.target.value)}
+            />
+          </label>
+          <button className="btn btn-primary">Crear</button>
+        </form>
+      )}
       {aviso && (
         <p role="alert" className="mb-3 text-sm text-err">
           {aviso}
@@ -79,13 +83,18 @@ export default function PeriodosPage() {
                   {p.activo ? (
                     <span className="chip">Activo</span>
                   ) : (
-                    <button className="btn" onClick={() => editar(p.id, { activo: true })}>
-                      Activar
-                    </button>
+                    puede('periodos.editar') && (
+                      <button className="btn" onClick={() => editar(p.id, { activo: true })}>
+                        Activar
+                      </button>
+                    )
                   )}
                 </div>
                 {p.activo && (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <fieldset
+                    disabled={!puede('periodos.editar')}
+                    className="grid gap-3 sm:grid-cols-2"
+                  >
                     {(
                       [
                         ['apreciacionAbierta', 'apreciacionCierra', 'Apreciación'],
@@ -117,7 +126,7 @@ export default function PeriodosPage() {
                         </label>
                       </div>
                     ))}
-                  </div>
+                  </fieldset>
                 )}
               </article>
             ))}

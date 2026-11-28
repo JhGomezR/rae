@@ -3,6 +3,7 @@
 import { Fragment, useState } from 'react';
 import { Encabezado, Estado, Paginador, SinDatos } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import { FormCurso, type Opciones } from './FormCurso';
 import { Inscripciones } from './Inscripciones';
 
@@ -26,6 +27,7 @@ interface Pagina {
 }
 
 export default function CursosPage() {
+  const { puede } = usePermisos();
   const [q, setQ] = useState('');
   const [estado, setEstado] = useState('todos');
   const [pagina, setPagina] = useState(1);
@@ -63,7 +65,7 @@ export default function CursosPage() {
         titulo="Cursos"
         texto="Asignaciones por periodo: unidad, grupo, docente y estudiantes inscritos."
       />
-      {opciones && (
+      {opciones && puede('cursos.crear') && (
         <details className="card mb-4">
           <summary className="cursor-pointer font-semibold">Nuevo curso</summary>
           <div className="mt-3">
@@ -151,13 +153,15 @@ export default function CursosPage() {
                         </td>
                         <td>
                           <span className="flex gap-2">
-                            <button
-                              className="btn"
-                              aria-expanded={abierto?.id === c.id && abierto.panel === 'editar'}
-                              onClick={() => ver(c.id, 'editar')}
-                            >
-                              Editar
-                            </button>
+                            {puede('cursos.editar') && (
+                              <button
+                                className="btn"
+                                aria-expanded={abierto?.id === c.id && abierto.panel === 'editar'}
+                                onClick={() => ver(c.id, 'editar')}
+                              >
+                                Editar
+                              </button>
+                            )}
                             <button
                               className="btn"
                               aria-expanded={
@@ -167,12 +171,14 @@ export default function CursosPage() {
                             >
                               Estudiantes
                             </button>
-                            <button
-                              className="btn whitespace-nowrap"
-                              onClick={() => void alternar(c)}
-                            >
-                              {c.activo ? 'Inactivar' : 'Activar'}
-                            </button>
+                            {puede('cursos.editar') && (
+                              <button
+                                className="btn whitespace-nowrap"
+                                onClick={() => void alternar(c)}
+                              >
+                                {c.activo ? 'Inactivar' : 'Activar'}
+                              </button>
+                            )}
                           </span>
                         </td>
                       </tr>

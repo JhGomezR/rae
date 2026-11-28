@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Encabezado, Estado } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 import { FormEncabezado } from './FormEncabezado';
 import { pctPoa, SEMAFOROS, type ResumenPoa } from './tipos';
 
@@ -69,6 +70,7 @@ export default function PaginaPoa() {
   const router = useRouter();
   const { datos, error, cargando, recargar } = useDatos<ResumenPoa[]>('/poa');
   const [aviso, setAviso] = useState('');
+  const { puede } = usePermisos();
 
   const alternar = async (p: ResumenPoa) => {
     await api(`/poa/${p.id}`, 'PATCH', { activo: !p.activo });
@@ -82,25 +84,27 @@ export default function PaginaPoa() {
         titulo="Plan Operativo Anual"
         texto="Planeación anual del programa en el formato F-PIN-001: actividades del PDI, indicadores, meses de ejecución, presupuesto y su seguimiento mensual."
       />
-      <div className="mb-4 grid gap-4 lg:grid-cols-2">
-        <details className="card">
-          <summary className="cursor-pointer font-semibold">Importar Excel F-PIN-001</summary>
-          <div className="mt-3">
-            <Importar
-              onListo={async (m) => {
-                setAviso(m);
-                await recargar();
-              }}
-            />
-          </div>
-        </details>
-        <details className="card">
-          <summary className="cursor-pointer font-semibold">Nuevo POA</summary>
-          <div className="mt-3">
-            <FormEncabezado onListo={(id) => router.push(`/admin/poa/${id}`)} />
-          </div>
-        </details>
-      </div>
+      {puede('poa.crear') && (
+        <div className="mb-4 grid gap-4 lg:grid-cols-2">
+          <details className="card">
+            <summary className="cursor-pointer font-semibold">Importar Excel F-PIN-001</summary>
+            <div className="mt-3">
+              <Importar
+                onListo={async (m) => {
+                  setAviso(m);
+                  await recargar();
+                }}
+              />
+            </div>
+          </details>
+          <details className="card">
+            <summary className="cursor-pointer font-semibold">Nuevo POA</summary>
+            <div className="mt-3">
+              <FormEncabezado onListo={(id) => router.push(`/admin/poa/${id}`)} />
+            </div>
+          </details>
+        </div>
+      )}
       {aviso && (
         <p role="status" className="mb-3 text-sm text-muted">
           {aviso}
@@ -148,9 +152,14 @@ export default function PaginaPoa() {
                         <Link className="btn btn-primary" href={`/admin/poa/${p.id}`}>
                           Abrir
                         </Link>
-                        <button className="btn whitespace-nowrap" onClick={() => void alternar(p)}>
-                          {p.activo ? 'Inactivar' : 'Activar'}
-                        </button>
+                        {puede('poa.editar') && (
+                          <button
+                            className="btn whitespace-nowrap"
+                            onClick={() => void alternar(p)}
+                          >
+                            {p.activo ? 'Inactivar' : 'Activar'}
+                          </button>
+                        )}
                       </span>
                     </td>
                   </tr>

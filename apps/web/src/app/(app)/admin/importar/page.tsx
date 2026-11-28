@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Encabezado, Kpi } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 interface Resumen {
   filas: number;
@@ -29,6 +30,7 @@ interface Unidad {
 export default function ImportarPage() {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [vista, setVista] = useState<Vista | null>(null);
+  const { puede } = usePermisos();
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
   const { datos: unidades } = useDatos<Unidad[]>('/curriculo/unidades');
@@ -76,27 +78,33 @@ export default function ImportarPage() {
         titulo="Importar consolidado"
         texto="Carga estudiantes, docentes, cursos e inscripciones. Primero verás una vista previa; nada se guarda hasta confirmar."
       />
-      <section className="card mb-4 flex flex-wrap items-end gap-3">
-        <label className="min-w-0 flex-1 text-sm font-semibold">
-          Archivo Excel (.xlsx)
-          <input
-            className="input mt-1 font-normal"
-            type="file"
-            accept=".xlsx"
-            onChange={(e) => {
-              setArchivo(e.target.files?.[0] ?? null);
-              setVista(null);
-            }}
-          />
-        </label>
-        <button
-          className="btn btn-primary"
-          disabled={!archivo || ocupado}
-          onClick={() => void previsualizar()}
-        >
-          {ocupado ? 'Procesando…' : 'Ver vista previa'}
-        </button>
-      </section>
+      {puede('consolidado.crear') ? (
+        <section className="card mb-4 flex flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-1 text-sm font-semibold">
+            Archivo Excel (.xlsx)
+            <input
+              className="input mt-1 font-normal"
+              type="file"
+              accept=".xlsx"
+              onChange={(e) => {
+                setArchivo(e.target.files?.[0] ?? null);
+                setVista(null);
+              }}
+            />
+          </label>
+          <button
+            className="btn btn-primary"
+            disabled={!archivo || ocupado}
+            onClick={() => void previsualizar()}
+          >
+            {ocupado ? 'Procesando…' : 'Ver vista previa'}
+          </button>
+        </section>
+      ) : (
+        <p className="card mb-4 text-sm text-muted">
+          Tu rol puede consultar las importaciones, pero no cargar el consolidado.
+        </p>
+      )}
       {aviso && (
         <p role="status" className="card mb-4">
           {aviso}

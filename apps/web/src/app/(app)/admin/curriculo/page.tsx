@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { Encabezado, Estado, SinDatos } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 interface Unidad {
   id: number;
@@ -17,6 +18,7 @@ interface Unidad {
 const clave = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 function NuevaUnidad({ onCreada }: { onCreada: (id: number) => void }) {
+  const { puede } = usePermisos();
   const [nombre, setNombre] = useState('');
   const [semestre, setSemestre] = useState('1');
   const [ciclo, setCiclo] = useState('TECNOLOGICO');
@@ -34,6 +36,7 @@ function NuevaUnidad({ onCreada }: { onCreada: (id: number) => void }) {
       setError(err instanceof Error ? err.message : 'No se pudo crear.');
     }
   };
+  if (!puede('curriculo.crear')) return null;
   return (
     <details className="card mb-4">
       <summary className="cursor-pointer font-semibold">Nueva unidad de formación</summary>

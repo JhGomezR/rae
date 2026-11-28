@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { Encabezado, Estado, Paginador, SinDatos } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 interface Notificacion {
   id: number;
@@ -15,6 +16,7 @@ interface Notificacion {
 }
 
 export default function NotificacionesPage() {
+  const { puede } = usePermisos();
   const [pagina, setPagina] = useState(1);
   const [aviso, setAviso] = useState('');
   const { datos, error, cargando, recargar } = useDatos<{
@@ -40,9 +42,11 @@ export default function NotificacionesPage() {
         titulo="Correos"
         texto="Avisos de apertura y recordatorios a quienes tienen encuestas pendientes."
       >
-        <button className="btn" onClick={() => void recordar()}>
-          Enviar recordatorios
-        </button>
+        {puede('correos.crear') && (
+          <button className="btn" onClick={() => void recordar()}>
+            Enviar recordatorios
+          </button>
+        )}
       </Encabezado>
       {aviso && (
         <p role="status" className="mb-3 text-sm text-muted">

@@ -2,9 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { api, useDatos } from '@/lib/api';
+import { usePermisos } from '@/lib/permisos';
 
 /** Nombres que aparecen en las firmas de la agenda (decano y vicerrector académico). */
 export function Firmantes() {
+  const { puede } = usePermisos();
   const { datos } = useDatos<{ decano: string; vicerrector: string; director: string }>(
     '/validacion-informes/firmantes',
   );
@@ -21,6 +23,7 @@ export function Firmantes() {
       setAviso(e instanceof Error ? e.message : 'No se pudo guardar.');
     }
   };
+  if (!puede('validacion.editar')) return null;
   return (
     <details className="card">
       <summary className="cursor-pointer font-semibold">Firmas de los informes docentes</summary>
