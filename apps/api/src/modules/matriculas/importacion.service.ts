@@ -5,11 +5,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, type Curso } from '@prisma/client';
-import { claveInicial, normalizarNombreUnidad, parsearNombre, Rol } from '@rae/shared';
+import { claveInicial, parsearNombre, Rol } from '@rae/shared';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { maximoSemestres } from '../mallas/mallas.consultas';
 import { principalDe } from '../facultades/programas.consultas';
-import { FilaConsolidado, leerConsolidado, ProgramaConsolidado } from './lector-consolidado';
+import { FilaConsolidado, leerConsolidado } from './lector-consolidado';
+import { mapaProgramas, materiasPorMalla } from './materias-consolidado';
 import { corregirSemestres, Principales, vincularDelConsolidado } from './vinculos-consolidado';
 
 const LOTE = 500;
@@ -28,46 +30,10 @@ const claveCurso = (p: number, s: number, g: number, u: number, grupo: string, d
 export class ImportacionService {
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Programas y ciclos organizados en Facultades, cada uno con las unidades de su base. */
-  private async mapaProgramas(): Promise<Map<string, ProgramaConsolidado>> {
-    const [programas, unidades, alias] = await Promise.all([
-      this.prisma.programa.findMany({
-        where: { activo: true, facultadId: { not: null } },
-        select: { id: true, nombre: true, cicloDe: { select: { programaId: true } } },
-      }),
-      this.prisma.unidadFormacion.findMany({
-        where: { activo: true },
-        select: { id: true, nombreClave: true, semestre: true, programaId: true },
-      }),
-      this.prisma.aliasUnidad.findMany({ where: { unidad: { activo: true } } }),
-    ]);
-    const bases = new Map<number, ProgramaConsolidado['unidades']>();
-    const base = (programaId: number) => {
-      const b = bases.get(programaId) ?? new Map<string, { id: number; semestre: number }>();
-      bases.set(programaId, b);
-      return b;
-    };
-    const porId = new Map(unidades.map((u) => [u.id, u]));
-    for (const u of unidades) base(u.programaId).set(u.nombreClave, u);
-    for (const a of alias) {
-      const u = porId.get(a.unidadId);
-      if (u) base(a.programaId).set(a.alias, u);
-    }
-    return new Map(
-      programas.map((p) => {
-        const principalId = principalDe(p);
-        return [
-          normalizarNombreUnidad(p.nombre),
-          { nombre: p.nombre, principalId, unidades: base(principalId) },
-        ];
-      }),
-    );
-  }
-
   async previsualizar(nombre: string, archivo: Buffer, usuarioId: number) {
     let lectura;
     try {
-      lectura = await leerConsolidado(archivo, await this.mapaProgramas());
+      lectura = await leerConsolidado(archivo, await mapaProgramas(this.prisma));
     } catch (e) {
       throw new BadRequestException(
         e instanceof Error && e.message.startsWith('Faltan')
@@ -103,6 +69,7 @@ export class ImportacionService {
           [f.periodo, f.sede, f.programa, f.unidadId, f.grupo, f.idDocente].join('|'),
         ),
       ).size,
+      mallas: await materiasPorMalla(this.prisma, filas),
       inscripciones: filas.length,
       nombresPorRevisar: ambiguos,
       unidadesSinEmparejar: lectura.unidadesSinEmparejar.map((u) => ({ ...u })),
@@ -208,8 +175,7 @@ export class ImportacionService {
         where: { nombre },
         select: {
           id: true,
-          semestres: true,
-          cicloDe: { select: { programaId: true, programa: { select: { semestres: true } } } },
+          cicloDe: { select: { programaId: true } },
         },
       });
       if (!p) {
@@ -218,9 +184,10 @@ export class ImportacionService {
         );
       }
       programas.set(nombre, p.id);
+      const principal = principalDe(p);
       principales.set(nombre, {
-        id: principalDe(p),
-        semestres: p.cicloDe?.programa.semestres ?? p.semestres,
+        id: principal,
+        semestres: await maximoSemestres(tx, principal),
       });
     }
     for (const l of lotes(nuevos)) await tx.usuario.createMany({ data: l, skipDuplicates: true });

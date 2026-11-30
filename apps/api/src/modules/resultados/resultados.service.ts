@@ -1,8 +1,9 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Periodo, Prisma } from '@prisma/client';
 import { Momento, nivelDePct, Rol } from '@rae/shared';
 import { cursoVigenteDe, ITEM_VIGENTE } from '../../common/vigencia';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { materiasDelPeriodo } from '../mallas/mallas.consultas';
 import { ES_PRINCIPAL, programaBaseId } from '../facultades/programas.consultas';
 
 export interface Filtros {
@@ -91,11 +92,19 @@ export class ResultadosService {
       programaBaseId(this.prisma),
       this.prisma.programa.findMany({
         where: { ...ES_PRINCIPAL, activo: true, unidades: { some: {} } },
-        select: { id: true, nombre: true, semestres: true },
+        select: {
+          id: true,
+          nombre: true,
+          mallas: { where: { estado: { not: 'BORRADOR' } }, select: { semestres: true } },
+        },
         orderBy: { nombre: 'asc' },
       }),
     ]);
-    return programas.sort((a, b) => Number(b.id === base) - Number(a.id === base));
+    const filas = programas.map(({ mallas, ...p }) => ({
+      ...p,
+      semestres: Math.max(1, ...mallas.map((m) => m.semestres)),
+    }));
+    return filas.sort((a, b) => Number(b.id === base) - Number(a.id === base));
   }
 
   async cargar(periodoId: number, momento?: Momento, f: Filtros = {}): Promise<EncuestaCargada[]> {
@@ -126,11 +135,12 @@ export class ResultadosService {
     });
   }
 
-  private async unidades(f: Filtros) {
+  private async unidades(periodo: Periodo, f: Filtros) {
     const programaId = await this.programa(f.programaId);
+    const ids = await materiasDelPeriodo(this.prisma, programaId, periodo);
     return this.prisma.unidadFormacion.findMany({
-      where: { activo: true, programaId, ...(f.semestre ? { semestre: f.semestre } : {}) },
-      select: { id: true, nombre: true, semestre: true },
+      where: { id: { in: ids }, ...(f.semestre ? { semestre: f.semestre } : {}) },
+      select: { id: true, nombre: true, semestre: true, malla: { select: { nombre: true } } },
       orderBy: [{ semestre: 'asc' }, { id: 'asc' }],
     });
   }
@@ -140,7 +150,7 @@ export class ResultadosService {
     if (!p) return { periodo: null, filas: [] };
     const [encuestas, unidades] = await Promise.all([
       this.cargar(p.id, momento, f),
-      this.unidades(f),
+      this.unidades(p, f),
     ]);
     const filas = unidades
       .map((u) => {
@@ -204,7 +214,7 @@ export class ResultadosService {
     if (!p) return { periodo: null, filas: [] };
     const [encuestas, unidades] = await Promise.all([
       this.cargar(p.id, undefined, f),
-      this.unidades(f),
+      this.unidades(p, f),
     ]);
     const nivel = (uid: number, rol: Rol, m: Momento) =>
       nivelPromedio(
@@ -248,7 +258,7 @@ export class ResultadosService {
       this.prisma.inscripcion.count({
         where: { activa: true, curso: { periodoId: p.id, ...vigente } },
       }),
-      this.unidades({ programaId }),
+      this.unidades(p, { programaId }),
     ]);
     const esperadas = inscripciones + cursos;
     const participacion = (m: Momento) => {

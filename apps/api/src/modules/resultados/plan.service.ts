@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Momento, Rol, TipoEstrategia } from '@rae/shared';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { materiasDelPeriodo } from '../mallas/mallas.consultas';
 import {
   EncuestaCargada,
   nivelRespuesta,
@@ -165,9 +166,9 @@ export class PlanService {
     const periodo = await this.resultados.periodo(periodoId);
     if (!periodo) return { periodo: null, caracteristicas: [] };
     const programaId = await this.resultados.programa(programa);
-    const [encuestas, totalUnidades, seguimientos, items, caracteristicas] = await Promise.all([
+    const materias = await materiasDelPeriodo(this.prisma, programaId, periodo);
+    const [encuestas, seguimientos, items, caracteristicas] = await Promise.all([
       this.resultados.cargar(periodo.id, undefined, { programaId }),
-      this.prisma.unidadFormacion.count({ where: { activo: true, programaId } }),
       this.prisma.seguimientoRecomendacion.findMany({
         where: { curso: { periodoId: periodo.id, unidad: { programaId } } },
         select: { estado: true },
@@ -175,7 +176,7 @@ export class PlanService {
       this.prisma.itemEvaluable.findMany({
         where: {
           activo: true,
-          unidad: { activo: true, programaId },
+          unidadId: { in: materias },
           competencia: { codigo: { not: null }, activo: true },
         },
         select: { id: true, unidadId: true, competencia: { select: { codigo: true } } },
@@ -185,7 +186,7 @@ export class PlanService {
     const contexto: Contexto = {
       anio: periodo.anio,
       encuestas,
-      totalUnidades,
+      totalUnidades: materias.length,
       seguimientos: seguimientos.map((s) => s.estado),
       competencias: items.map((i) => ({
         itemId: i.id,

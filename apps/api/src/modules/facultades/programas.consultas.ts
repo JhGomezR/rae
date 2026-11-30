@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { asignarMallas } from '../mallas/mallas.consultas';
 
 type Cliente = Prisma.TransactionClient;
 
@@ -43,5 +44,6 @@ export async function vincularPersonas(
       data: { semestre: g.semestre },
     });
   }
+  for (const id of new Set(filas.map((f) => f.programaId))) await asignarMallas(tx, id);
   return count;
 }

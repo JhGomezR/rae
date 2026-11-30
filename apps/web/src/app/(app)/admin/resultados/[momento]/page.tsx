@@ -16,6 +16,7 @@ interface Fila {
   id: number;
   nombre: string;
   semestre: number;
+  malla: { nombre: string };
   estudiantes: Resumen;
   docentes: Resumen;
 }
@@ -85,6 +86,8 @@ export default function ResultadosPage() {
   const { datos, error, cargando } = useDatos<{ periodo: string | null; filas: Fila[] }>(
     programa.ruta(`/resultados/${momento}${q}`),
   );
+
+  const varias = new Set(datos?.filas.map((f) => f.malla.nombre)).size > 1;
 
   const exportar = async (rol: 'DOCENTE' | 'ESTUDIANTE') => {
     setAviso('Generando…');
@@ -163,6 +166,7 @@ export default function ResultadosPage() {
                       >
                         {f.nombre}
                       </button>
+                      {varias && <span className="block text-xs text-faint">{f.malla.nombre}</span>}
                     </td>
                     <td>{f.semestre}</td>
                     <td>{f.estudiantes.respuestas}</td>

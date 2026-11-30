@@ -13,7 +13,13 @@ interface Curso {
   activo: boolean;
   semestreOferta: number;
   periodoId: number;
-  unidad: { id: number; nombre: string; activo: boolean };
+  unidad: {
+    id: number;
+    nombre: string;
+    activo: boolean;
+    semestre: number;
+    malla: { nombre: string };
+  };
   sede: { codigo: string };
   programa: { nombre: string };
   docente: { id: number; nombreCompleto: string };
@@ -215,6 +221,7 @@ export default function CursosPage() {
                               <FormCurso
                                 opciones={opciones}
                                 cursoId={c.id}
+                                actual={c.unidad}
                                 inicial={{
                                   periodoId: c.periodoId,
                                   unidadId: c.unidad.id,
@@ -223,11 +230,7 @@ export default function CursosPage() {
                                   programa: c.programa.nombre,
                                   grupo: c.grupo,
                                   // Los cursos importados antes podían quedar en 0.
-                                  semestreOferta:
-                                    c.semestreOferta ||
-                                    (opciones.unidades.find((u) => u.id === c.unidad.id)
-                                      ?.semestre ??
-                                      1),
+                                  semestreOferta: c.semestreOferta || c.unidad.semestre,
                                 }}
                                 onListo={async () => {
                                   setAviso('Curso actualizado.');

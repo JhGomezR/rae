@@ -13,6 +13,7 @@ interface Fila {
   id: number;
   nombre: string;
   semestre: number;
+  malla: { nombre: string };
   estudiantes: Par;
   docentes: Par;
 }
@@ -24,6 +25,7 @@ export default function ComparativoPage() {
   const { datos, error, cargando } = useDatos<{ periodo: string | null; filas: Fila[] }>(
     programa.ruta('/resultados/comparativo'),
   );
+  const varias = new Set(datos?.filas.map((f) => f.malla.nombre)).size > 1;
   return (
     <>
       <Encabezado
@@ -50,7 +52,10 @@ export default function ComparativoPage() {
               <tbody>
                 {datos.filas.map((f) => (
                   <tr key={f.id}>
-                    <td className="min-w-52">{f.nombre}</td>
+                    <td className="min-w-52">
+                      {f.nombre}
+                      {varias && <span className="block text-xs text-faint">{f.malla.nombre}</span>}
+                    </td>
                     <td>
                       <ChipNivel valor={f.estudiantes.apreciacion} />
                     </td>

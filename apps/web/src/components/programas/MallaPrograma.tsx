@@ -7,7 +7,7 @@ import { Estado } from '@/components/ui';
 import { useDatos } from '@/lib/api';
 import { usePermisos } from '@/lib/permisos';
 import { NuevaUnidad } from './NuevaUnidad';
-import type { Programa } from './tipos';
+import type { Malla, Programa } from './tipos';
 
 interface Unidad {
   id: number;
@@ -15,6 +15,8 @@ interface Unidad {
   semestre: number;
   editado: boolean;
   activo: boolean;
+  creditos: number | null;
+  horasSemana: number | null;
   conteo: { objetivos: number; genericas: number; especificas: number; rae: number };
 }
 
@@ -30,6 +32,16 @@ function TarjetasUnidad({ unidades }: { unidades: Unidad[] }) {
           className={`card block hover:border-primary ${u.activo ? '' : 'opacity-60'}`}
         >
           <p className="font-semibold">{u.nombre}</p>
+          {(u.creditos !== null || u.horasSemana !== null) && (
+            <p className="mt-1 text-sm">
+              {[
+                u.creditos !== null && `${u.creditos} créditos`,
+                u.horasSemana !== null && `${u.horasSemana} h/semana`,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
           <p className="mt-1 text-sm text-muted">
             {u.conteo.objetivos} objetivos · {u.conteo.genericas} genéricas · {u.conteo.especificas}{' '}
             específicas · {u.conteo.rae} RAE
@@ -45,35 +57,35 @@ function TarjetasUnidad({ unidades }: { unidades: Unidad[] }) {
 }
 
 /**
- * Base de conocimiento de un programa: sus unidades (syllabus) semestre a semestre, agrupadas
- * por ciclo si es propedéutico. Los semestres sin unidades también aparecen, para llenarlos.
+ * Materias (con su syllabus) de una versión de la malla, semestre a semestre y agrupadas por
+ * ciclo si el programa es propedéutico. Los semestres sin unidades también aparecen, para llenarlos.
  */
-export function MallaPrograma({ programa }: { programa: Programa }) {
+export function MallaPrograma({ programa, malla }: { programa: Programa; malla: Malla }) {
   const { puede } = usePermisos();
-  const { datos, error, cargando } = useDatos<Unidad[]>(
-    `/curriculo/unidades?programaId=${programa.id}`,
-  );
+  const { datos, error, cargando } = useDatos<Unidad[]>(`/curriculo/unidades?mallaId=${malla.id}`);
   const [q, setQ] = useState('');
   const [inactivas, setInactivas] = useState(false);
   const todas = datos ?? [];
   const activas = todas.filter((u) => u.activo);
   const lista = todas.filter((u) => (inactivas || u.activo) && clave(u.nombre).includes(clave(q)));
-  const tramos = programa.ciclos.length
-    ? programa.ciclos.map((c) => ({
-        titulo: `Ciclo ${CICLOS_PROGRAMA[c.tipo].toLowerCase()} · ${c.oferta.nombre}`,
+  const nombreCiclo = (tipo: string) =>
+    programa.ciclos.find((c) => c.tipo === tipo)?.oferta.nombre ?? programa.nombre;
+  const tramos = malla.ciclos.length
+    ? malla.ciclos.map((c) => ({
+        titulo: `Ciclo ${CICLOS_PROGRAMA[c.tipo].toLowerCase()} · ${nombreCiclo(c.tipo)}`,
         desde: c.desde,
         hasta: c.hasta,
       }))
-    : [{ titulo: '', desde: 1, hasta: programa.semestres }];
-  // Una unidad eliminada puede ser de un semestre que el programa ya no tiene.
-  const fuera = lista.filter((u) => u.semestre > programa.semestres);
+    : [{ titulo: '', desde: 1, hasta: malla.semestres }];
+  // Una unidad eliminada puede ser de un semestre que la malla ya no tiene.
+  const fuera = lista.filter((u) => u.semestre > malla.semestres);
   const conUnidades = new Set(activas.map((u) => u.semestre)).size;
 
   return (
     <>
       <div className="mb-4 flex flex-wrap items-end gap-4">
         <label className="block max-w-sm min-w-0 flex-1 text-sm font-semibold">
-          Buscar unidad
+          Buscar materia
           <input
             className="input mt-1 font-normal"
             value={q}
@@ -90,7 +102,7 @@ export function MallaPrograma({ programa }: { programa: Programa }) {
         </label>
         {datos && (
           <span className="chip ml-auto text-sm">
-            {activas.length} unidad(es) en {conUnidades} de {programa.semestres} semestres
+            {activas.length} materia(s) en {conUnidades} de {malla.semestres} semestres
           </span>
         )}
       </div>
@@ -113,13 +125,13 @@ export function MallaPrograma({ programa }: { programa: Programa }) {
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2>Semestre {s}</h2>
                     {puede('curriculo.crear') && !q && (
-                      <NuevaUnidad programaId={programa.id} semestre={s} />
+                      <NuevaUnidad mallaId={malla.id} semestre={s} />
                     )}
                   </div>
                   {unidades.length ? (
                     <TarjetasUnidad unidades={unidades} />
                   ) : (
-                    <p className="text-sm text-muted">Sin unidades de formación todavía.</p>
+                    <p className="text-sm text-muted">Sin materias todavía.</p>
                   )}
                 </section>
               );
@@ -128,12 +140,12 @@ export function MallaPrograma({ programa }: { programa: Programa }) {
         ))}
         {fuera.length > 0 && (
           <section className="mb-6">
-            <h2 className="mb-3">Fuera de los semestres del programa</h2>
+            <h2 className="mb-3">Fuera de los semestres de la malla</h2>
             <TarjetasUnidad unidades={fuera} />
           </section>
         )}
         {q && !lista.length && (
-          <p className="card text-muted">Ninguna unidad coincide con la búsqueda.</p>
+          <p className="card text-muted">Ninguna materia coincide con la búsqueda.</p>
         )}
       </Estado>
     </>

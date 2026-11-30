@@ -78,7 +78,9 @@ export class EncuestasService {
       where: { id: cursoId },
       include: {
         periodo: true,
-        unidad: { select: { id: true, nombre: true, semestre: true, activo: true } },
+        unidad: {
+          select: { id: true, nombre: true, semestre: true, activo: true, origenId: true },
+        },
         sede: { select: { codigo: true } },
         inscripciones: { where: { estudianteId: u.id, activa: true }, select: { id: true } },
       },
@@ -98,7 +100,11 @@ export class EncuestasService {
     });
   }
 
-  private async recomendacionesPrevias(periodo: Periodo, unidadId: number) {
+  /** Incluye las de la materia de la que se copió, si cambió la malla entre periodos. */
+  private async recomendacionesPrevias(
+    periodo: Periodo,
+    unidad: { id: number; origenId: number | null },
+  ) {
     const anterior = await this.prisma.periodo.findFirst({
       where: {
         OR: [
@@ -110,7 +116,10 @@ export class EncuestasService {
     });
     if (!anterior) return [];
     return this.prisma.recomendacion.findMany({
-      where: { periodoId: anterior.id, unidadId },
+      where: {
+        periodoId: anterior.id,
+        unidadId: { in: unidad.origenId ? [unidad.id, unidad.origenId] : [unidad.id] },
+      },
       select: { id: true, texto: true },
     });
   }
@@ -129,7 +138,7 @@ export class EncuestasService {
       this.itemsActivos(curso.unidadId),
       this.prisma.estrategiaPedagogica.findMany({ orderBy: { id: 'asc' } }),
       u.rol === Rol.DOCENTE && momento === Momento.ALCANCE
-        ? this.recomendacionesPrevias(curso.periodo, curso.unidadId)
+        ? this.recomendacionesPrevias(curso.periodo, curso.unidad)
         : Promise.resolve([]),
       this.prisma.seguimientoRecomendacion.findMany({
         where: { cursoId },
@@ -265,7 +274,7 @@ export class EncuestasService {
 
     const previas =
       rol === Rol.DOCENTE && momento === Momento.ALCANCE
-        ? await this.recomendacionesPrevias(curso.periodo, curso.unidadId)
+        ? await this.recomendacionesPrevias(curso.periodo, curso.unidad)
         : [];
     const permitidas = new Set(previas.map((p) => p.id));
     const seguimiento = (d.seguimiento ?? []).filter((s) => permitidas.has(s.recomendacionId));

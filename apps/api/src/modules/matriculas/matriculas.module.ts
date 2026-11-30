@@ -33,15 +33,15 @@ export class ConsultasMatriculaService {
     });
   }
 
-  /** El alias vale en el programa de la unidad: el mismo nombre puede existir en otro. */
+  /** El alias vale en la malla de la materia: el mismo nombre puede existir en otra. */
   async crearAlias(d: z.output<typeof alias>) {
     const clave = normalizarNombreUnidad(d.alias);
     const unidad = await this.prisma.unidadFormacion.findUnique({ where: { id: d.unidadId } });
     if (!unidad) throw new NotFoundException('La unidad no existe.');
-    const { programaId } = unidad;
+    const { mallaId } = unidad;
     return this.prisma.aliasUnidad.upsert({
-      where: { programaId_alias: { programaId, alias: clave } },
-      create: { programaId, alias: clave, unidadId: d.unidadId },
+      where: { mallaId_alias: { mallaId, alias: clave } },
+      create: { mallaId, alias: clave, unidadId: d.unidadId },
       update: { unidadId: d.unidadId },
     });
   }

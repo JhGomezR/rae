@@ -15,6 +15,9 @@ export function TarjetaPrograma({ p }: { p: ProgramaConConteo }) {
         <span className="chip text-xs">
           {p.estructura === 'PROPEDEUTICO' ? 'Por ciclos' : 'Completo'}
         </span>
+        {p.mallas.length > 1 && (
+          <span className="chip text-xs">{p.mallas.length} versiones de malla</span>
+        )}
         {!p.activo && <span className="chip chip-nivel lv1 text-xs">Inactivo</span>}
       </span>
       {p.ciclos.length > 0 && (
@@ -27,7 +30,7 @@ export function TarjetaPrograma({ p }: { p: ProgramaConConteo }) {
         </ul>
       )}
       <p className="mt-2 text-sm text-faint">
-        {p.conteo.unidades} unidades · {p.conteo.docentes} docentes · {p.conteo.estudiantes}{' '}
+        {p.conteo.unidades} materias · {p.conteo.docentes} docentes · {p.conteo.estudiantes}{' '}
         estudiantes
       </p>
     </Link>

@@ -178,6 +178,10 @@ export async function restaurarUnidad(prisma: PrismaClient, id: number): Promise
 export async function sembrarCurriculo(prisma: PrismaClient): Promise<void> {
   const s = cargarSemilla();
   const programaId = await programaBaseId(prisma);
+  // Los datos semilla son los de la primera versión de la malla.
+  const { id: mallaId } = await prisma.mallaCurricular.findUniqueOrThrow({
+    where: { programaId_version: { programaId, version: 1 } },
+  });
   for (const u of s.unidades) {
     const datos = {
       nombre: u.nombre,
@@ -190,7 +194,7 @@ export async function sembrarCurriculo(prisma: PrismaClient): Promise<void> {
     if (previa?.editado) continue;
     await prisma.unidadFormacion.upsert({
       where: { id: u.id },
-      create: { id: u.id, programaId, ...datos },
+      create: { id: u.id, programaId, mallaId, ...datos },
       update: datos,
     });
     await sembrarContenido(prisma, u, s);

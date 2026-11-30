@@ -16,12 +16,15 @@ interface Persona {
   vinculacion: Vinculacion | null;
   activo: boolean;
   semestre: number | null;
+  malla: { id: number; nombre: string } | null;
 }
 
 /** Docentes o estudiantes vinculados al programa. */
 export function Personas({ programa, rol }: { programa: Programa; rol: 'DOCENTE' | 'ESTUDIANTE' }) {
   const { puede } = usePermisos();
   const estudiantes = rol === 'ESTUDIANTE';
+  const enUso = programa.mallas.filter((m) => m.estado !== 'BORRADOR');
+  const semestres = Math.max(programa.semestres, ...enUso.map((m) => m.semestres));
   const [q, setQ] = useState('');
   const [semestre, setSemestre] = useState<number | null>(null);
   const [pagina, setPagina] = useState(1);
@@ -91,7 +94,7 @@ export function Personas({ programa, rol }: { programa: Programa; rol: 'DOCENTE'
         </label>
         {estudiantes && (
           <SelectSemestre
-            semestres={programa.semestres}
+            semestres={semestres}
             valor={semestre}
             etiqueta="Filtrar por semestre"
             vacio="Todos los semestres"
@@ -117,6 +120,7 @@ export function Personas({ programa, rol }: { programa: Programa; rol: 'DOCENTE'
                     <th>{estudiantes ? 'Estudiante' : 'Docente'}</th>
                     <th>Documento</th>
                     <th>{estudiantes ? 'Semestre' : 'Vinculación laboral'}</th>
+                    {estudiantes && <th>Malla</th>}
                     {vincular && <th className="text-right">Acciones</th>}
                   </tr>
                 </thead>
@@ -139,7 +143,7 @@ export function Personas({ programa, rol }: { programa: Programa; rol: 'DOCENTE'
                           )
                         ) : vincular ? (
                           <SelectSemestre
-                            semestres={programa.semestres}
+                            semestres={semestres}
                             valor={p.semestre}
                             etiqueta={`Semestre de ${p.nombreCompleto}`}
                             vacio="Sin definir"
@@ -154,6 +158,35 @@ export function Personas({ programa, rol }: { programa: Programa; rol: 'DOCENTE'
                           (p.semestre ?? 'Sin definir')
                         )}
                       </td>
+                      {estudiantes && (
+                        <td>
+                          {vincular && enUso.length > 1 ? (
+                            <select
+                              className="input w-auto font-normal"
+                              aria-label={`Malla de ${p.nombreCompleto}`}
+                              value={p.malla?.id ?? ''}
+                              onChange={(e) =>
+                                void accion(
+                                  () =>
+                                    api(`${base}/${p.id}`, 'PATCH', {
+                                      mallaId: Number(e.target.value),
+                                    }),
+                                  'Malla actualizada.',
+                                )
+                              }
+                            >
+                              {!p.malla && <option value="">Sin definir</option>}
+                              {enUso.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.nombre}
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            (p.malla?.nombre ?? 'Sin definir')
+                          )}
+                        </td>
+                      )}
                       {vincular && (
                         <td className="text-right">
                           <button className="btn" onClick={() => quitar(p)}>

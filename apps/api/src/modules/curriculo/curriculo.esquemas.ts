@@ -10,17 +10,23 @@ const codigo = z
   .regex(/^C[GE]\d{2}$/, 'Usa el formato CG01 o CE01.');
 
 const semestre = z.number().int().min(1).max(MAX_SEMESTRES);
+const creditos = z.number().int().min(0).max(30).nullable().optional();
+const horasSemana = z.number().int().min(0).max(60).nullable().optional();
 
 export const esquemas = {
-  filtro: z.object({ programaId: z.coerce.number().int().positive().optional() }),
+  filtro: z.object({ mallaId: z.coerce.number().int().positive().optional() }),
   unidadCrear: z.object({
-    programaId: z.number().int().positive(),
+    mallaId: z.number().int().positive(),
     nombre: z.string().trim().min(3).max(150),
     semestre,
+    creditos,
+    horasSemana,
   }),
   unidadEditar: z.object({
     nombre: z.string().trim().min(3).max(150).optional(),
     semestre: semestre.optional(),
+    creditos,
+    horasSemana,
     activo: z.boolean().optional(),
   }),
   competenciaCrear: z.object({

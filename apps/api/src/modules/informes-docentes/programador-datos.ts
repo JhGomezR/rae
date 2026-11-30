@@ -53,28 +53,39 @@ export async function datosInicialesProgramador(
   if (previo) {
     throw new ConflictException('Ya tienes el programador de clases de ese curso.');
   }
+  const { origenId } = curso.unidad;
+  const equivalentes = origenId ? [curso.unidadId, origenId] : [curso.unidadId];
   const [objetivos, anterior] = await Promise.all([
     prisma.itemEvaluable.findMany({
       where: { unidadId: curso.unidadId, tipo: 'OBJETIVO', activo: true },
       orderBy: { orden: 'asc' },
       select: { texto: true },
     }),
-    // El más reciente de la misma unidad, de cualquier periodo o grupo.
+    // El más reciente de la misma materia, o de la que se copió si cambió la malla.
     prisma.informeDocente.findFirst({
-      where: { docenteId, tipo: 'PROGRAMADOR', curso: { unidadId: curso.unidadId } },
+      where: { docenteId, tipo: 'PROGRAMADOR', curso: { unidadId: { in: equivalentes } } },
       orderBy: { actualizadoEn: 'desc' },
-      include: { periodo: { select: { codigo: true } } },
+      include: {
+        periodo: { select: { codigo: true } },
+        curso: { select: { unidadId: true } },
+      },
     }),
   ]);
   const base = anterior ? datosProgramadorSchema.parse(anterior.datos) : null;
+  const objetivo = objetivos.map((o) => o.texto).join('\n');
+  // Lo escrito para otra malla sirve de guía, pero el syllabus nuevo manda.
+  const mismaMalla = anterior?.curso?.unidadId === curso.unidadId;
   const datos = datosProgramadorSchema.parse({
     facultad: base?.facultad || curso.programa.facultad?.nombre || FACULTAD_POR_DEFECTO,
     programa: curso.programa.nombre,
     unidad: curso.unidad.nombre,
     grupo: curso.grupo,
-    creditos: base?.creditos ?? null,
-    horasSemana: base?.horasSemana ?? null,
-    objetivo: (base?.objetivo || objetivos.map((o) => o.texto).join('\n')).slice(0, 3000),
+    creditos: curso.unidad.creditos ?? base?.creditos ?? null,
+    horasSemana: curso.unidad.horasSemana ?? base?.horasSemana ?? null,
+    objetivo: (mismaMalla ? base?.objetivo || objetivo : objetivo || base?.objetivo || '').slice(
+      0,
+      3000,
+    ),
     semanas: base?.semanas.length ? base.semanas : vacias,
     fecha: hoy,
   });

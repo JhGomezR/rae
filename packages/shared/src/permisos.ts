@@ -103,13 +103,15 @@ export const COMPONENTES_PERMISOS: ComponentePermisos[] = [
       {
         clave: 'curriculo',
         nombre: 'Base de conocimiento',
-        descripcion: 'Unidades, competencias, resultados y preguntas de cada programa',
+        descripcion: 'Versiones de la malla, sus materias y el syllabus de cada una',
         icono: 'libro',
         acciones: {
-          ver: 'Ver la base de conocimiento',
-          crear: 'Crear unidades, competencias e ítems',
+          ver: 'Ver las mallas y la base de conocimiento',
+          crear: 'Crear versiones de malla, materias, competencias e ítems',
           editar: 'Editar, desactivar o restaurar',
+          eliminar: 'Eliminar versiones de malla en borrador',
         },
+        especiales: { 'curriculo.vigencia': 'Poner en vigencia o cerrar mallas' },
       },
       {
         clave: 'periodos',

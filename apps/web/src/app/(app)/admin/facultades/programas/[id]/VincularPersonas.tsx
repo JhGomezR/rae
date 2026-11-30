@@ -157,7 +157,10 @@ export function VincularPersonas({
         <div className="flex flex-wrap items-center gap-3">
           {estudiantes && (
             <SelectSemestre
-              semestres={programa.semestres}
+              semestres={Math.max(
+                programa.semestres,
+                ...programa.mallas.filter((m) => m.estado !== 'BORRADOR').map((m) => m.semestres),
+              )}
               valor={semestre}
               etiqueta="Semestre de los estudiantes"
               vacio="Semestre sin definir"

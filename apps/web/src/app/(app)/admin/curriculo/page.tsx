@@ -3,7 +3,7 @@
 import { NIVELES_FORMACION } from '@rae/shared';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { MallaPrograma } from '@/components/programas/MallaPrograma';
+import { MallasPrograma } from '@/components/programas/mallas/MallasPrograma';
 import type { Programa } from '@/components/programas/tipos';
 import { Encabezado, Estado, SinDatos } from '@/components/ui';
 import { useDatos } from '@/lib/api';
@@ -12,8 +12,9 @@ type ProgramaBase = Programa & { _count: { unidades: number } };
 
 function BaseDeConocimiento() {
   const router = useRouter();
-  const pedido = useSearchParams()?.get('programa');
-  const { datos, error, cargando } = useDatos<ProgramaBase[]>('/curriculo/programas');
+  const consulta = useSearchParams();
+  const pedido = consulta?.get('programa');
+  const { datos, error, cargando, recargar } = useDatos<ProgramaBase[]>('/curriculo/programas');
   // Sin programa en la dirección se abre el que tiene más unidades.
   const programa =
     datos?.find((p) => String(p.id) === pedido) ??
@@ -22,7 +23,7 @@ function BaseDeConocimiento() {
     <>
       <Encabezado
         titulo="Base de conocimiento"
-        texto="Syllabus de cada programa: unidades por semestre con sus objetivos, competencias, resultados y preguntas."
+        texto="Mallas curriculares de cada programa, por versiones: sus materias por semestre con objetivos, competencias, resultados y preguntas."
       />
       <Estado cargando={cargando && !datos} error={error}>
         {!programa ? (
@@ -46,7 +47,12 @@ function BaseDeConocimiento() {
                 ))}
               </select>
             </label>
-            <MallaPrograma key={programa.id} programa={programa} />
+            <MallasPrograma
+              key={programa.id}
+              programa={programa}
+              inicial={Number(consulta?.get('malla')) || undefined}
+              onCambio={recargar}
+            />
           </>
         )}
       </Estado>

@@ -1,10 +1,12 @@
 import {
+  elegirMateria,
   leerSemestre,
   MAX_SEMESTRES,
   normalizarClave,
   nombreAmbiguo,
   normalizarNombreUnidad,
   Rol,
+  type VigenciaMalla,
 } from '@rae/shared';
 import ExcelJS from 'exceljs';
 
@@ -21,11 +23,17 @@ export interface FilaConsolidado {
   unidadId: number;
 }
 
-/** Programa (o ciclo) activo y las unidades de su base de conocimiento, por nombre normalizado. */
+export interface MateriaConsolidado {
+  id: number;
+  semestre: number;
+  malla: VigenciaMalla;
+}
+
+/** Programa (o ciclo) activo y sus materias por nombre; puede haber una por cada malla. */
 export interface ProgramaConsolidado {
   nombre: string;
   principalId: number;
-  unidades: Map<string, { id: number; semestre: number }>;
+  unidades: Map<string, MateriaConsolidado[]>;
 }
 
 /** Unidad del archivo que no está en la base de conocimiento de su programa. */
@@ -117,7 +125,6 @@ export async function leerConsolidado(
     const periodo = leer(COLUMNAS.periodo);
     const nombrePrograma = leer(COLUMNAS.programa);
     const programa = programas.get(normalizarNombreUnidad(nombrePrograma));
-    const encontrada = programa?.unidades.get(normalizarNombreUnidad(unidad));
 
     const falla = (motivo: string, valor: string) => errores.push({ fila: n, motivo, valor });
     if (!/^\d{4}-[12]$/.test(periodo)) return void falla('Periodo no válido', periodo);
@@ -127,6 +134,8 @@ export async function leerConsolidado(
       sinRegistrar.add(nombrePrograma);
       return void falla('Programa sin registrar en Facultades', nombrePrograma);
     }
+    const opciones = programa.unidades.get(normalizarNombreUnidad(unidad)) ?? [];
+    const encontrada = elegirMateria(opciones, periodo);
     if (!encontrada) {
       const { nombre, principalId: programaId } = programa;
       const clave = `${programaId}|${normalizarNombreUnidad(unidad)}`;

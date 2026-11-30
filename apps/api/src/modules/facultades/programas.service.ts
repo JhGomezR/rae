@@ -7,6 +7,12 @@ import {
 import type { Prisma } from '@prisma/client';
 import { normalizarNombreUnidad, type CicloDatos, type ProgramaDatos } from '@rae/shared';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import {
+  aplicarEstructura,
+  mallaDeReferencia,
+  RESUMEN_MALLA,
+  sincronizarPrograma,
+} from '../mallas/mallas.consultas';
 import { RESUMEN_PROGRAMA } from './facultades.service';
 import { ES_PRINCIPAL, programaBaseId } from './programas.consultas';
 
@@ -35,10 +41,23 @@ export class ProgramasService {
       }
       const { id } = await tx.programa.create({ data: this.campos(d, nombre) });
       await this.guardarCiclos(tx, id, d);
+      // Todo programa empieza con su primera malla; las siguientes nacen como borrador.
+      await tx.mallaCurricular.create({
+        data: {
+          programaId: id,
+          version: 1,
+          nombre: 'Versión 1',
+          estado: 'VIGENTE',
+          aplicacion: 'TODOS',
+          semestres: d.semestres,
+          ciclos: this.rangos(d),
+        },
+      });
       return { id };
     });
   }
 
+  /** Los semestres y ciclos que se editan aquí son los de la malla de referencia. */
   async editar(id: number, d: ProgramaDatos) {
     await this.uno(id);
     return this.prisma.$transaction(async (tx) => {
@@ -48,20 +67,31 @@ export class ProgramasService {
       if (otro && otro.id !== id) {
         throw new ConflictException('Ya existe un programa o ciclo con ese nombre.');
       }
-      const fuera = await tx.unidadFormacion.count({
-        where: { programaId: id, activo: true, semestre: { gt: d.semestres } },
+      const mallas = await tx.mallaCurricular.findMany({
+        where: { programaId: id },
+        select: RESUMEN_MALLA,
       });
-      if (fuera) {
+      const malla = mallaDeReferencia(mallas);
+      if (!malla) throw new NotFoundException('El programa no tiene malla curricular.');
+      const ciclos = await tx.cicloPrograma.findMany({ where: { programaId: id } });
+      const tipos = (lista: { tipo: string }[]) =>
+        lista
+          .map((c) => c.tipo)
+          .sort()
+          .join();
+      if (mallas.length > 1 && tipos(ciclos) !== tipos(d.ciclos)) {
         throw new ConflictException(
-          `Hay ${fuera} unidad(es) después del semestre ${d.semestres}: muévelas o elimínalas primero.`,
+          'El programa ya tiene varias versiones de malla: no se pueden agregar ni quitar ciclos.',
         );
       }
       await tx.programa.update({ where: { id }, data: this.campos(d, nombre) });
+      await this.guardarCiclos(tx, id, d);
+      await aplicarEstructura(tx, malla.id, d.semestres, this.rangos(d));
       await tx.programaUsuario.updateMany({
-        where: { programaId: id, semestre: { gt: d.semestres } },
+        where: { mallaId: malla.id, semestre: { gt: d.semestres } },
         data: { semestre: null },
       });
-      await this.guardarCiclos(tx, id, d);
+      await sincronizarPrograma(tx, id);
       return { id };
     });
   }
@@ -105,6 +135,9 @@ export class ProgramasService {
     });
     return { ok: true };
   }
+
+  private rangos = (d: ProgramaDatos) =>
+    d.ciclos.map(({ tipo, desde, hasta }) => ({ tipo, desde, hasta }));
 
   private campos(d: ProgramaDatos, nombre: string) {
     return {
@@ -162,13 +195,6 @@ export class ProgramasService {
         data: { programaId, tipo, desde, hasta, ofertaId: programaId },
       });
     }
-    await tx.unidadFormacion.updateMany({ where: { programaId }, data: { ciclo: null } });
-    for (const c of d.ciclos) {
-      await tx.unidadFormacion.updateMany({
-        where: { programaId, semestre: { gte: c.desde, lte: c.hasta } },
-        data: { ciclo: c.tipo },
-      });
-    }
   }
 
   private async oferta(tx: Tx, programaId: number, c: CicloDatos, actual?: number) {
@@ -195,6 +221,8 @@ export class ProgramasService {
       },
     });
     if (!libre) throw new ConflictException(`Ya existe un programa o ciclo llamado ${nombre}.`);
+    // Como ciclo usa la malla del programa, no la suya (que está vacía).
+    await tx.mallaCurricular.deleteMany({ where: { programaId: libre.id } });
     return libre.id;
   }
 

@@ -15,8 +15,16 @@ export interface Opciones {
     principalId: number;
     principal: string;
   }[];
-  unidades: { id: number; nombre: string; semestre: number; programaId: number }[];
+  /** Materias de las mallas vigentes. */
+  unidades: MateriaCurso[];
   docentes: { id: number; nombreCompleto: string; documento: string; programas: number[] }[];
+}
+export interface MateriaCurso {
+  id: number;
+  nombre: string;
+  semestre: number;
+  programaId: number;
+  malla: { id: number; nombre: string; semestres: number };
 }
 export interface ValoresCurso {
   periodoId: number;
@@ -32,11 +40,14 @@ export interface ValoresCurso {
 export function FormCurso({
   opciones,
   inicial,
+  actual,
   cursoId,
   onListo,
 }: {
   opciones: Opciones;
   inicial?: ValoresCurso;
+  /** Materia que ya tiene el curso; puede ser de una malla cerrada. */
+  actual?: { id: number; nombre: string; semestre: number; malla: { nombre: string } };
   cursoId?: number;
   onListo: () => Promise<void>;
 }) {
@@ -62,8 +73,9 @@ export function FormCurso({
   const unidadesDe = (principalId?: number) =>
     opciones.unidades.filter((u) => u.programaId === principalId);
   const unidades = unidadesDe(programa?.principalId);
-  const principal = opciones.programas.find((p) => p.id === programa?.principalId);
-  const semestres = principal?.semestres ?? programa?.semestres ?? MAX_SEMESTRES;
+  const mallas = [...new Map(unidades.map((u) => [u.malla.id, u.malla])).values()];
+  const deOtraMalla = actual && !opciones.unidades.some((u) => u.id === actual.id);
+  const semestres = unidades.find((u) => u.id === v.unidadId)?.malla.semestres ?? MAX_SEMESTRES;
   const esVinculado = (d: Opciones['docentes'][number]) =>
     !!programa && d.programas.includes(programa.principalId);
   const docentes = [
@@ -148,11 +160,24 @@ export function FormCurso({
             });
           }}
         >
-          {!unidades.length && <option value={0}>Este programa aún no tiene unidades</option>}
-          {unidades.map((u) => (
-            <option key={u.id} value={u.id}>
-              {u.semestre} · {u.nombre}
+          {!unidades.length && !deOtraMalla && (
+            <option value={0}>Este programa aún no tiene materias en una malla vigente</option>
+          )}
+          {deOtraMalla && (
+            <option value={actual.id}>
+              {actual.semestre} · {actual.nombre} ({actual.malla.nombre})
             </option>
+          )}
+          {mallas.map((m) => (
+            <optgroup key={m.id} label={m.nombre}>
+              {unidades
+                .filter((u) => u.malla.id === m.id)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.semestre} · {u.nombre}
+                  </option>
+                ))}
+            </optgroup>
           ))}
         </select>
       </label>

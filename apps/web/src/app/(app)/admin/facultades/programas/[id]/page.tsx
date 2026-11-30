@@ -4,7 +4,7 @@ import { CICLOS_PROGRAMA, NIVELES_FORMACION } from '@rae/shared';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { MallaPrograma } from '@/components/programas/MallaPrograma';
+import { MallasPrograma } from '@/components/programas/mallas/MallasPrograma';
 import type { Programa } from '@/components/programas/tipos';
 import { Encabezado, Estado } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
@@ -30,7 +30,7 @@ export default function ProgramaPage() {
   const [elegida, setElegida] = useState<Pestana | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; error?: boolean } | null>(null);
   const pestanas: [Pestana, string, boolean][] = [
-    ['base', 'Base de conocimiento', puede('curriculo.ver')],
+    ['base', 'Mallas y materias', puede('curriculo.ver')],
     ['docentes', 'Docentes', true],
     ['estudiantes', 'Estudiantes', true],
     ['datos', 'Datos del programa', puede('facultades.editar')],
@@ -94,7 +94,7 @@ export default function ProgramaPage() {
               {aviso.texto}
             </p>
           )}
-          {actual === 'base' && <MallaPrograma programa={p} />}
+          {actual === 'base' && <MallasPrograma programa={p} onCambio={recargar} />}
           {actual === 'docentes' && <Personas key="d" programa={p} rol="DOCENTE" />}
           {actual === 'estudiantes' && <Personas key="e" programa={p} rol="ESTUDIANTE" />}
           {actual === 'datos' && facultades.datos && (

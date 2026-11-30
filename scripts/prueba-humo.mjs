@@ -52,7 +52,7 @@ class Cliente {
   }
 }
 
-async function consolidado(programa = 'INGENIERIA DE SISTEMAS') {
+async function consolidado(programa = 'INGENIERIA DE SISTEMAS', periodo = '2026-2') {
   const libro = new ExcelJS.Workbook();
   const hoja = libro.addWorksheet('Consolidado');
   hoja.addRow([
@@ -69,7 +69,7 @@ async function consolidado(programa = 'INGENIERIA DE SISTEMAS') {
   ]);
   const fila = (id, est, unidad, doc = 90000001, nomDoc = 'ROJAS MEJIA LUIS ANDRES') =>
     hoja.addRow([
-      '2026-2',
+      periodo,
       'SEDE-PRUEBA',
       programa,
       'PRIMER SEMESTRE',
@@ -314,7 +314,7 @@ async function main() {
   console.log('Gestión del currículo');
   const nueva = await admin.datos('/api/curriculo/unidades', {
     metodo: 'POST',
-    json: { programaId: unidades[0].programaId, nombre: 'Unidad de prueba gestión', semestre: 3 },
+    json: { mallaId: unidades[0].mallaId, nombre: 'Unidad de prueba gestión', semestre: 3 },
   });
   ok(
     nueva.id === 63 && nueva.ciclo === 'TECNOLOGICO',
@@ -325,7 +325,7 @@ async function main() {
       await admin.pedir('/api/curriculo/unidades', {
         metodo: 'POST',
         json: {
-          programaId: unidades[0].programaId,
+          mallaId: unidades[0].mallaId,
           nombre: 'UNIDAD DE PRUEBA GESTION',
           semestre: 3,
         },
@@ -1121,19 +1121,28 @@ async function main() {
     tecnica?.principalId === ingenieria.id,
     'cada ciclo se puede ofertar en cursos y apunta a su programa',
   );
-  const unidadEn = (programaId, semestre, nombre = 'Unidad propia del programa') =>
-    enviar(admin, '/api/curriculo/unidades', { programaId, nombre, semestre });
-  ok((await unidadEn(posgrado.id, 3)).status === 400, 'el semestre debe existir en el programa');
-  const u1 = await (await unidadEn(posgrado.id, 1)).json();
-  const u2 = await (await unidadEn(ingenieria.id, 2)).json();
+  const mallasDe = (programaId) => admin.datos(`/api/mallas?programaId=${programaId}`);
+  const [mallaPos] = await mallasDe(posgrado.id);
+  const [mallaIng] = await mallasDe(ingenieria.id);
   ok(
-    u1.ciclo === null && u2.ciclo === 'TECNICO' && (await unidadEn(posgrado.id, 2)).status === 409,
+    mallaPos.estado === 'VIGENTE' && mallaPos.semestres === 2 && mallaIng.ciclos.length === 3,
+    'cada programa nace con la versión 1 de su malla vigente',
+  );
+  const unidadEn = (mallaId, semestre, nombre = 'Unidad propia del programa') =>
+    enviar(admin, '/api/curriculo/unidades', { mallaId, nombre, semestre });
+  ok((await unidadEn(mallaPos.id, 3)).status === 400, 'el semestre debe existir en el programa');
+  const u1 = await (await unidadEn(mallaPos.id, 1)).json();
+  const u2 = await (await unidadEn(mallaIng.id, 2)).json();
+  ok(
+    u1.ciclo === null && u2.ciclo === 'TECNICO' && (await unidadEn(mallaPos.id, 2)).status === 409,
     'cada programa tiene su propia base: el nombre se repite entre programas, no dentro de uno',
   );
   ok(
-    (await admin.datos(`/api/curriculo/unidades?programaId=${posgrado.id}`)).length === 1 &&
-      (await unidadEn(tecnica.id, 1, 'Unidad en un ciclo')).status === 404,
-    'la base de conocimiento es del programa, no del ciclo',
+    (await admin.datos(`/api/curriculo/unidades?mallaId=${mallaPos.id}`)).length === 1 &&
+      (await mallasDe(tecnica.id)).length === 0 &&
+      (await enviar(admin, '/api/mallas', { programaId: tecnica.id, nombre: 'Malla de ciclo' }))
+        .status === 404,
+    'la malla es del programa, no del ciclo',
   );
   ok(
     (await enviar(admin, `/api/programas/${ingenieria.id}`, { ...completo, semestres: 1 }, 'PUT'))
@@ -1255,6 +1264,286 @@ async function main() {
     'solo el área administrativa ve las facultades',
   );
 
+  console.log('Versiones de la malla curricular');
+  const [v1] = await mallasDe(sistemas.id);
+  const planV1 = JSON.stringify(await admin.datos('/api/plan-mejoramiento'));
+  const panelV1 = JSON.stringify((await admin.datos('/api/resultados/panel')).semestres);
+  ok(
+    v1.version === 1 && v1.referencia && v1.materias === 62 && v1.desde === null,
+    'las materias actuales son la versión 1 de la malla de Sistemas',
+  );
+  const { id: idV2 } = await crearDato('/api/mallas', {
+    programaId: sistemas.id,
+    nombre: 'Malla 2027',
+    acto: 'Acuerdo de prueba',
+    copiarDeId: v1.id,
+  });
+  const materiasDe = (mallaId) => admin.datos(`/api/curriculo/unidades?mallaId=${mallaId}`);
+  const [matV1, matV2] = await Promise.all([materiasDe(v1.id), materiasDe(idV2)]);
+  const activasV1 = matV1.filter((u) => u.activo);
+  ok(
+    matV2.length === activasV1.length &&
+      matV2.every((u) => {
+        const o = activasV1.find((x) => x.id === u.origenId);
+        return (
+          o?.nombre === u.nombre &&
+          o.ciclo === u.ciclo &&
+          JSON.stringify(o.conteo) === JSON.stringify(u.conteo)
+        );
+      }),
+    'copiar una malla copia todas sus materias con su syllabus',
+  );
+  const copia = matV2.find((u) => u.origenId === 1);
+  const [detV1, detV2] = await Promise.all([
+    admin.datos('/api/curriculo/unidades/1'),
+    admin.datos(`/api/curriculo/unidades/${copia.id}`),
+  ]);
+  const vivos = (d) => {
+    const comp = new Map(d.competencias.map((c) => [c.id, c]));
+    return d.items
+      .filter(
+        (i) =>
+          i.activo && (!i.competenciaUnidadId || comp.get(i.competenciaUnidadId)?.activo !== false),
+      )
+      .map((i) =>
+        [
+          i.clave,
+          comp.get(i.competenciaUnidadId)?.clave,
+          i.preguntas
+            .map((p) => p.nivel + p.enunciado + p.indiceCorrecta)
+            .sort()
+            .join(),
+        ].join('|'),
+      )
+      .sort()
+      .join('#');
+  };
+  ok(
+    vivos(detV1) === vivos(detV2) &&
+      detV2.items.every((i) => !detV1.items.some((x) => x.id === i.id)),
+    'la copia tiene sus propias competencias, ítems y preguntas, bien enlazados',
+  );
+  await admin.datos(`/api/curriculo/items/${detV2.items[0].id}`, {
+    metodo: 'PUT',
+    json: { texto: 'Texto cambiado solo en la malla nueva' },
+  });
+  ok(
+    !(await admin.datos('/api/curriculo/unidades/1')).items.some((i) =>
+      /solo en la malla nueva/.test(i.texto),
+    ),
+    'editar el syllabus de una versión no cambia la otra',
+  );
+  const opcionesBorrador = await admin.datos('/api/cursos/opciones');
+  ok(
+    !opcionesBorrador.unidades.some((u) => u.malla.id === idV2) &&
+      (await cursoEn('INGENIERIA DE SISTEMAS', copia.id)).status === 400,
+    'una malla en borrador no se usa en cursos',
+  );
+  ok(
+    JSON.stringify(await admin.datos('/api/plan-mejoramiento')) === planV1 &&
+      JSON.stringify((await admin.datos('/api/resultados/panel')).semestres) === panelV1,
+    'un borrador no cambia los indicadores',
+  );
+  // Cambios de la versión 2: retira una materia, mueve otra y agrega una.
+  // (No las del consolidado de prueba, que deben seguir en las dos versiones.)
+  const [quitada, movida] = matV2.filter(
+    (u) => u.semestre === 1 && u.id !== copia.id && !/^Algoritmos/.test(u.nombre),
+  );
+  const parche = (u, json) =>
+    admin.datos(`/api/curriculo/unidades/${u.id}`, { metodo: 'PATCH', json });
+  await parche(quitada, { activo: false });
+  await parche(movida, { semestre: 2, creditos: 3, nombre: 'Materia renombrada' });
+  ok(
+    (await unidadEn(idV2, 1, 'Inteligencia artificial')).status === 409,
+    'no se repite una materia dentro de la misma malla',
+  );
+  const agregada = await (await unidadEn(idV2, 1, 'Materia nueva de prueba')).json();
+  const dif = await admin.datos(`/api/mallas/${idV2}/comparar?con=${v1.id}`);
+  ok(
+    dif.nuevas.map((m) => m.nombre).join() === 'Materia nueva de prueba' &&
+      dif.retiradas.map((m) => m.nombre).join() === quitada.nombre &&
+      dif.cambian.length === 1 &&
+      dif.cambian[0].antes.nombre === movida.nombre &&
+      dif.cambian[0].despues.semestre === 2 &&
+      dif.iguales === activasV1.length - 2,
+    'comparar versiones muestra materias nuevas, retiradas y cambiadas (aunque se renombren)',
+  );
+  ok(
+    (await enviar(admin, `/api/mallas/${idV2}`, { nombre: 'Malla 2027', semestres: 9 }, 'PUT'))
+      .status === 400 &&
+      (
+        await enviar(
+          admin,
+          `/api/mallas/${idV2}`,
+          {
+            nombre: 'Malla 2027',
+            semestres: 9,
+            ciclos: [
+              { tipo: 'TECNOLOGICO', desde: 1, hasta: 5 },
+              { tipo: 'PROFESIONAL', desde: 6, hasta: 9 },
+            ],
+          },
+          'PUT',
+        )
+      ).status === 409,
+    'los ciclos de la malla cubren sus semestres y no se recortan semestres con materias',
+  );
+  ok(
+    (await enviar(admin, `/api/mallas/${idV2}/vigencia`, { desde: '2027', aplicacion: 'TODOS' }))
+      .status === 400 &&
+      (await enviar(admin, `/api/mallas/${v1.id}/cerrar`, { hasta: '2026-2' })).status === 409,
+    'la vigencia pide un periodo y siempre queda una malla vigente',
+  );
+  // Por cohortes desde 2026-2 (el periodo activo): solo el semestre 1 pasa a la versión 2.
+  await admin.datos(`/api/mallas/${idV2}/vigencia`, {
+    metodo: 'POST',
+    json: { desde: '2026-2', aplicacion: 'COHORTES' },
+  });
+  const trasVigencia = await mallasDe(sistemas.id);
+  ok(
+    trasVigencia.filter((m) => m.estado === 'VIGENTE').length === 2 &&
+      trasVigencia.find((m) => m.id === idV2).referencia &&
+      trasVigencia.find((m) => m.id === v1.id).estudiantes === 2,
+    'en transición conviven dos mallas y los estudiantes actuales conservan la suya',
+  );
+  const previa = async (periodo) => {
+    const form = new FormData();
+    form.append(
+      'archivo',
+      new Blob([await consolidado('INGENIERIA DE SISTEMAS', periodo)]),
+      'malla.xlsx',
+    );
+    const x = await admin.datos('/api/importaciones/consolidado/previsualizar', {
+      metodo: 'POST',
+      form,
+    });
+    return x.resumen.mallas.map((m) => m.malla).join();
+  };
+  ok(
+    (await previa('2026-1')) === v1.nombre && (await previa('2027-1')) === 'Malla 2027',
+    'el consolidado usa la malla que rige la materia en su periodo',
+  );
+  const planV2 = await admin.datos('/api/plan-mejoramiento');
+  const semestresV2 = (await admin.datos('/api/resultados/panel')).semestres;
+  ok(
+    planV2.caracteristicas.length > 0 && semestresV2.length === 10,
+    'con dos mallas los resultados siguen teniendo un solo plan por semestre',
+  );
+  ok(
+    (await cursoEn('TECNOLOGIA EN DESARROLLO DE SOFTWARE', agregada.id)).status === 201,
+    'una malla vigente se usa en cursos, también desde un ciclo',
+  );
+  // Un estudiante nuevo de semestre 1 queda en la versión 2; uno de semestre 5, en la 1.
+  const rutaPersonasSis = `${rutaSis}/personas`;
+  const { id: idNuevo } = await crearDato('/api/usuarios', {
+    documento: '80000021',
+    nombreCompleto: 'PRUEBA COHORTE NUEVA',
+    rolSistemaId: (await admin.datos('/api/usuarios/opciones')).find(
+      (x) => x.clave === 'ESTUDIANTE',
+    ).id,
+  }).then(async () => ({ id: await idDe('80000021') }));
+  await admin.datos(rutaPersonasSis, {
+    metodo: 'POST',
+    json: { rol: 'ESTUDIANTE', documentos: ['80000021'], semestre: 1 },
+  });
+  const mallaDe = async (id) =>
+    (await admin.datos(`${rutaPersonasSis}?rol=ESTUDIANTE&tamano=100`)).datos.find(
+      (x) => x.id === id,
+    ).malla?.nombre;
+  const alIngresar = await mallaDe(idNuevo);
+  await admin.datos(`${rutaPersonasSis}/${idNuevo}`, {
+    metodo: 'PATCH',
+    json: { mallaId: v1.id },
+  });
+  ok(
+    alIngresar === 'Malla 2027' && (await mallaDe(idNuevo)) === v1.nombre,
+    'al estudiante nuevo se le asigna la malla de su cohorte y se puede homologar a otra',
+  );
+  ok(
+    (await enviar(admin, `${rutaPersonasSis}/${idNuevo}`, { mallaId: mallaPos.id }, 'PATCH'))
+      .status === 400,
+    'la malla del estudiante debe ser de su programa',
+  );
+  // Para todos: los estudiantes pasan a la versión 2 y la 1 se puede cerrar.
+  await admin.datos(`/api/mallas/${idV2}/vigencia`, {
+    metodo: 'POST',
+    json: { desde: '2027-1', aplicacion: 'TODOS' },
+  });
+  ok(
+    (await mallasDe(sistemas.id)).find((m) => m.id === v1.id).estudiantes === 0 &&
+      (await mallaDe(idNuevo)) === 'Malla 2027',
+    'al aplicarla a todos, los estudiantes pasan a la nueva malla',
+  );
+  ok(
+    (await enviar(admin, `/api/mallas/${v1.id}/cerrar`, { hasta: '2026-1' })).status === 409,
+    'no se cierra una malla antes de un periodo en el que tiene cursos',
+  );
+  ok(
+    (await enviar(admin, `/api/mallas/${v1.id}/cerrar`, { hasta: '2031-2' })).status === 400,
+    'no se cierra una malla a la que aún le quedan periodos por regir',
+  );
+  await admin.datos(`/api/mallas/${v1.id}/cerrar`, { metodo: 'POST', json: { hasta: '2026-2' } });
+  const cerradaBloquea = await Promise.all([
+    enviar(admin, '/api/curriculo/unidades/1', { semestre: 2 }, 'PATCH'),
+    enviar(admin, `/api/curriculo/items/${detV1.items[0].id}`, { texto: 'No debe' }, 'PUT'),
+    enviar(admin, '/api/curriculo/unidades/1/restaurar', {}),
+    unidadEn(v1.id, 1, 'Materia en malla cerrada'),
+    enviar(admin, `/api/mallas/${v1.id}`, { nombre: 'Otro nombre', semestres: 10 }, 'PUT'),
+  ]);
+  ok(
+    cerradaBloquea.every((x) => x.status === 409) &&
+      (await cursoEn('INGENIERIA DE SISTEMAS', 2)).status === 400,
+    'una malla cerrada es de solo lectura y no admite cursos nuevos',
+  );
+  ok(
+    (await ana.datos('/api/mis-cursos')).length > 0 &&
+      (await admin.datos('/api/resultados/apreciacion')).filas.length > 0 &&
+      (await previa('2026-2')) === v1.nombre,
+    'cerrar una malla conserva sus cursos, resultados y la reimportación de sus periodos',
+  );
+  await admin.datos(`/api/mallas/${v1.id}/reabrir`, { metodo: 'POST' });
+  ok(
+    (await mallasDe(sistemas.id)).find((m) => m.id === v1.id).estado === 'VIGENTE',
+    'una malla cerrada se puede reabrir',
+  );
+  const { id: idV3 } = await crearDato('/api/mallas', {
+    programaId: sistemas.id,
+    nombre: 'Borrador para eliminar',
+    copiarDeId: v1.id,
+  });
+  const { id: idVacia } = await crearDato('/api/mallas', {
+    programaId: sistemas.id,
+    nombre: 'Malla vacía',
+  });
+  ok(
+    (
+      await enviar(admin, `/api/mallas/${idVacia}/vigencia`, {
+        desde: '2030-1',
+        aplicacion: 'TODOS',
+      })
+    ).status === 409,
+    'una malla sin materias no se pone en vigencia',
+  );
+  const borrar = (id) => admin.pedir(`/api/mallas/${id}`, { metodo: 'DELETE' });
+  ok(
+    (await borrar(idV3)).ok &&
+      (await borrar(idVacia)).ok &&
+      (await borrar(idV2)).status === 409 &&
+      (await materiasDe(idV3)).length === 0,
+    'solo se eliminan borradores, con todas sus materias',
+  );
+  ok(
+    (
+      await enviar(
+        admin,
+        `/api/programas/${sistemas.id}`,
+        { ...completo, nombre: 'INGENIERIA DE SISTEMAS', nivel: 'PREGRADO', semestres: 10 },
+        'PUT',
+      )
+    ).status === 409,
+    'con varias versiones no se agregan ni quitan ciclos del programa',
+  );
+
   console.log('Usuarios, roles y permisos (RBAC y ABAC)');
   const roles = await admin.datos('/api/roles');
   ok(
@@ -1337,6 +1626,34 @@ async function main() {
       rolSistemaId: rolFacultades.id,
     },
   });
+  const rolMallas = await admin.datos('/api/roles', {
+    metodo: 'POST',
+    json: {
+      nombre: 'Edición de mallas',
+      permisos: ['curriculo.ver', 'curriculo.crear', 'curriculo.editar'],
+    },
+  });
+  await admin.datos('/api/usuarios', {
+    metodo: 'POST',
+    json: {
+      documento: '70000080',
+      nombreCompleto: 'PRUEBA EDITOR MALLAS',
+      rolSistemaId: rolMallas.id,
+    },
+  });
+  const editorMallas = new Cliente();
+  await editorMallas.entrar('70000080', '70000080prueba', 'mallas@example.test');
+  ok(
+    (await editorMallas.pedir(`/api/mallas?programaId=${sistemas.id}`)).status === 200 &&
+      (
+        await enviar(editorMallas, `/api/mallas/${idV2}/vigencia`, {
+          desde: '2028-1',
+          aplicacion: 'TODOS',
+        })
+      ).status === 403 &&
+      (await editorMallas.pedir(`/api/mallas/${idV2}`, { metodo: 'DELETE' })).status === 403,
+    'RBAC: editar mallas no permite ponerlas en vigencia ni eliminarlas',
+  );
   const lectorFac = new Cliente();
   await lectorFac.entrar('70000079', '70000079prueba', 'lectorfac@example.test');
   ok(

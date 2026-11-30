@@ -158,6 +158,18 @@ model Sede {
   cursos Curso[]
 }
 
+enum EstadoMalla {
+  BORRADOR
+  VIGENTE
+  CERRADA
+}
+
+/// COHORTES = rige para quienes ingresan desde su inicio; TODOS = rige para todos desde entonces.
+enum AplicacionMalla {
+  COHORTES
+  TODOS
+}
+
 model Facultad {
   id        Int        @id @default(autoincrement())
   nombre    String     @unique @db.VarChar(200)
@@ -180,8 +192,8 @@ model Programa {
   facultad   Facultad?          @relation(fields: [facultadId], references: [id], onDelete: Restrict)
   ciclos     CicloPrograma[]    @relation("CiclosPrograma")
   cicloDe    CicloPrograma?     @relation("OfertaCiclo")
+  mallas     MallaCurricular[]
   unidades   UnidadFormacion[]
-  alias      AliasUnidad[]
   personas   ProgramaUsuario[]
   cursos     Curso[]
 
@@ -202,17 +214,50 @@ model CicloPrograma {
   @@unique([programaId, tipo])
 }
 
+/// Versión de la malla curricular. Cada una tiene sus materias (con su syllabus), semestres y
+/// ciclos; el programa y sus ciclos repiten la estructura de su malla de referencia.
+model MallaCurricular {
+  id         Int               @id @default(autoincrement())
+  programaId Int
+  version    Int
+  nombre     String            @db.VarChar(80)
+  acto       String            @default("") @db.VarChar(200)
+  estado     EstadoMalla       @default(BORRADOR)
+  aplicacion AplicacionMalla   @default(COHORTES)
+  /// Primer y último periodo en que rige (2027-1). Sin inicio = desde siempre.
+  desde      String?           @db.VarChar(10)
+  hasta      String?           @db.VarChar(10)
+  semestres  Int
+  /// Rangos de los ciclos: [{ tipo, desde, hasta }].
+  ciclos     Json              @default("[]")
+  baseId     Int?
+  creadaEn   DateTime          @default(now())
+  programa   Programa          @relation(fields: [programaId], references: [id], onDelete: Cascade)
+  base       MallaCurricular?  @relation("MallaBase", fields: [baseId], references: [id], onDelete: SetNull)
+  derivadas  MallaCurricular[] @relation("MallaBase")
+  unidades   UnidadFormacion[]
+  alias      AliasUnidad[]
+  personas   ProgramaUsuario[]
+
+  @@unique([programaId, version])
+}
+
 /// Docentes y estudiantes vinculados a un programa (el tipo lo da el rol del usuario).
 model ProgramaUsuario {
   programaId Int
   usuarioId  Int
   /// Solo estudiantes: semestre que cursan.
   semestre   Int?
+  /// Solo estudiantes: versión de la malla que siguen.
+  mallaId    Int?
   creadoEn   DateTime @default(now())
   programa   Programa @relation(fields: [programaId], references: [id], onDelete: Cascade)
   usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
 
+  malla MallaCurricular? @relation(fields: [mallaId], references: [id], onDelete: SetNull)
+
   @@id([programaId, usuarioId])
+  @@index([mallaId])
   @@index([usuarioId])
 }
 
@@ -245,25 +290,36 @@ model UnidadFormacion {
   editado          Boolean @default(false)
   activo           Boolean @default(true)
 
-  programa        Programa            @relation(fields: [programaId], references: [id], onDelete: Restrict)
+  programa    Programa @relation(fields: [programaId], references: [id], onDelete: Restrict)
+  mallaId     Int
+  /// Materia de otra versión de la que se copió: da continuidad entre mallas.
+  origenId    Int?
+  creditos    Int?
+  horasSemana Int?
+
+  malla           MallaCurricular     @relation(fields: [mallaId], references: [id], onDelete: Restrict)
+  origen          UnidadFormacion?    @relation("OrigenMateria", fields: [origenId], references: [id], onDelete: SetNull)
+  copias          UnidadFormacion[]   @relation("OrigenMateria")
   competencias    CompetenciaUnidad[]
   items           ItemEvaluable[]
   alias           AliasUnidad[]
   cursos          Curso[]
   recomendaciones Recomendacion[]
 
-  @@unique([programaId, nombreClave])
+  @@unique([mallaId, nombreClave])
+  @@index([programaId])
+  @@index([origenId])
 }
 
 model AliasUnidad {
-  id         Int             @id @default(autoincrement())
-  programaId Int
-  alias      String          @db.VarChar(150)
-  unidadId   Int
-  programa   Programa        @relation(fields: [programaId], references: [id], onDelete: Cascade)
-  unidad     UnidadFormacion @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  id       Int             @id @default(autoincrement())
+  mallaId  Int
+  alias    String          @db.VarChar(150)
+  unidadId Int
+  malla    MallaCurricular @relation(fields: [mallaId], references: [id], onDelete: Cascade)
+  unidad   UnidadFormacion @relation(fields: [unidadId], references: [id], onDelete: Cascade)
 
-  @@unique([programaId, alias])
+  @@unique([mallaId, alias])
 }
 
 model CompetenciaUnidad {

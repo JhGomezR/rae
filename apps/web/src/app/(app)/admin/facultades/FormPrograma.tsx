@@ -177,6 +177,12 @@ export function FormPrograma({
           </select>
         </label>
       </div>
+      {programa && programa.mallas.length > 1 && (
+        <p className="text-sm text-muted">
+          Los semestres y los rangos de los ciclos son los de la malla vigente más reciente. Para
+          cambiar otra versión, usa «Mallas y materias».
+        </p>
+      )}
       {porCiclos && (
         <fieldset className="space-y-3 rounded-lg border border-line p-3">
           <legend className="px-1 text-sm font-semibold">Ciclos propedéuticos</legend>

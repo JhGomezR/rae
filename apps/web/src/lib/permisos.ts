@@ -1,6 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
 import { api } from './api';
 
 let pedido: Promise<Set<string>> | null = null;
@@ -20,6 +27,13 @@ function cargar(): Promise<Set<string>> {
   return pedido;
 }
 
+const Bloqueo = createContext(false);
+
+/** Dentro, si está activa, solo se puede ver: sirve para lo que ya no admite cambios. */
+export function SoloLectura({ activa, children }: { activa: boolean; children: ReactNode }) {
+  return createElement(Bloqueo.Provider, { value: activa }, children);
+}
+
 /**
  * `puede('poa.editar')`: si el rol tiene el permiso. Mientras carga responde que no, así los
  * botones de acciones no aparecen y luego desaparecen. La API sigue validando cada acción.
@@ -33,5 +47,9 @@ export function usePermisos() {
       vivo = false;
     };
   }, []);
-  return { puede: (p: string) => !!permisos?.has(p), listo: permisos !== null };
+  const bloqueado = useContext(Bloqueo);
+  return {
+    puede: (p: string) => !!permisos?.has(p) && (!bloqueado || p.endsWith('.ver')),
+    listo: permisos !== null,
+  };
 }

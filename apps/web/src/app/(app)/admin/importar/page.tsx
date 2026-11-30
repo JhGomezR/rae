@@ -15,6 +15,7 @@ interface Resumen {
   docentes: { nuevos: number; existentes: number };
   cursos: number;
   inscripciones: number;
+  mallas: { malla: string; programa: string; materias: number }[];
   nombresPorRevisar: number;
   unidadesSinEmparejar: { nombre: string; programa: string; programaId: number }[];
   programasSinRegistrar: string[];
@@ -29,6 +30,7 @@ interface Unidad {
   nombre: string;
   programaId: number;
   activo: boolean;
+  malla: { nombre: string; estado: string };
 }
 
 export default function ImportarPage() {
@@ -144,6 +146,20 @@ export default function ImportarPage() {
               logran ingresar (se puede reiniciar en Usuarios).
             </p>
           )}
+          <div className="card text-sm">
+            <p className="font-semibold">Mallas que usará la importación</p>
+            <ul className="mt-1 text-muted">
+              {r.mallas.map((m) => (
+                <li key={`${m.programa}|${m.malla}`}>
+                  {m.programa} · {m.malla}: {m.materias} materias
+                </li>
+              ))}
+            </ul>
+            <p className="mt-1 text-xs text-faint">
+              Se elige según el periodo y el semestre de cada materia. Si no es la esperada, revisa
+              la vigencia de las versiones antes de importar.
+            </p>
+          </div>
           {r.programasSinRegistrar.length > 0 && (
             <p className="card text-sm">
               Estos programas no están en{' '}
@@ -168,10 +184,13 @@ export default function ImportarPage() {
                   >
                     <option value="">Selecciona la unidad</option>
                     {unidades
-                      ?.filter((u) => u.activo && u.programaId === n.programaId)
+                      ?.filter(
+                        (u) =>
+                          u.activo && u.programaId === n.programaId && u.malla.estado === 'VIGENTE',
+                      )
                       .map((u) => (
                         <option key={u.id} value={u.id}>
-                          {u.nombre}
+                          {u.nombre} ({u.malla.nombre})
                         </option>
                       ))}
                   </select>

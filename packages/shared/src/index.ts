@@ -5,6 +5,7 @@ export * from './opciones';
 export * from './nombres';
 export * from './unidades';
 export * from './programas';
+export * from './mallas';
 export * from './schemas/encuesta-general';
 export * from './schemas/encuesta-items';
 export * from './schemas/usuario';

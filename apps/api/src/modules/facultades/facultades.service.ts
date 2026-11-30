@@ -2,6 +2,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { mallaDeReferencia, RESUMEN_MALLA } from '../mallas/mallas.consultas';
 import { ES_PRINCIPAL } from './programas.consultas';
 
 const nombre = z.string().trim().min(3, 'Escribe el nombre de la facultad.').max(200);
@@ -23,6 +24,7 @@ export const RESUMEN_PROGRAMA = {
     orderBy: { desde: 'asc' },
     select: { tipo: true, desde: true, hasta: true, oferta: { select: { nombre: true } } },
   },
+  mallas: { orderBy: { version: 'desc' }, select: RESUMEN_MALLA },
 } satisfies Prisma.ProgramaSelect;
 
 @Injectable()
@@ -39,7 +41,7 @@ export class FacultadesService {
         orderBy: { nombre: 'asc' },
       }),
       this.prisma.unidadFormacion.groupBy({
-        by: ['programaId'],
+        by: ['mallaId'],
         where: { activo: true },
         _count: { _all: true },
       }),
@@ -48,15 +50,19 @@ export class FacultadesService {
         select: { programaId: true, usuario: { select: { rol: true } } },
       }),
     ]);
-    const conteo = (id: number) => {
+    const conteo = (id: number, mallaId?: number) => {
       const propias = personas.filter((p) => p.programaId === id);
       return {
-        unidades: unidades.find((u) => u.programaId === id)?._count._all ?? 0,
+        unidades: unidades.find((u) => u.mallaId === mallaId)?._count._all ?? 0,
         docentes: propias.filter((p) => p.usuario.rol === 'DOCENTE').length,
         estudiantes: propias.filter((p) => p.usuario.rol === 'ESTUDIANTE').length,
       };
     };
-    const filas = programas.map((p) => ({ ...p, conteo: conteo(p.id) }));
+    // Las materias que se muestran son las de la malla de referencia, no la suma de versiones.
+    const filas = programas.map((p) => ({
+      ...p,
+      conteo: conteo(p.id, mallaDeReferencia(p.mallas)?.id),
+    }));
     return {
       facultades: facultades.map((f) => ({
         ...f,

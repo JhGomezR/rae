@@ -8,6 +8,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { principalDe, vincularPersonas } from '../facultades/programas.consultas';
 import type { DatosCurso as D } from './cursos.esquemas';
+import { opcionesCurso } from './cursos.opciones';
 
 const DUPLICADO =
   'Ya existe un curso con esa unidad, grupo, sede, programa y docente en el periodo.';
@@ -16,51 +17,8 @@ const DUPLICADO =
 export class CursosService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async opciones() {
-    const [periodos, sedes, programas, unidades, docentes] = await Promise.all([
-      this.prisma.periodo.findMany({ orderBy: [{ anio: 'desc' }, { numero: 'desc' }] }),
-      this.prisma.sede.findMany({ orderBy: { codigo: 'asc' } }),
-      this.prisma.programa.findMany({
-        where: { activo: true, facultadId: { not: null } },
-        select: {
-          id: true,
-          nombre: true,
-          semestres: true,
-          cicloDe: { select: { programaId: true, programa: { select: { nombre: true } } } },
-        },
-        orderBy: { nombre: 'asc' },
-      }),
-      this.prisma.unidadFormacion.findMany({
-        where: { activo: true, programa: { activo: true } },
-        select: { id: true, nombre: true, semestre: true, programaId: true },
-        orderBy: [{ semestre: 'asc' }, { nombre: 'asc' }],
-      }),
-      this.prisma.usuario.findMany({
-        where: { rol: 'DOCENTE', activo: true },
-        select: {
-          id: true,
-          nombreCompleto: true,
-          documento: true,
-          programas: { select: { programaId: true } },
-        },
-        orderBy: { nombreCompleto: 'asc' },
-      }),
-    ]);
-    return {
-      periodos,
-      sedes,
-      programas: programas.map(({ cicloDe, ...p }) => ({
-        ...p,
-        // Las unidades y los docentes vinculados son los del programa principal.
-        principalId: principalDe({ id: p.id, cicloDe }),
-        principal: cicloDe?.programa.nombre ?? p.nombre,
-      })),
-      unidades,
-      docentes: docentes.map(({ programas: v, ...d }) => ({
-        ...d,
-        programas: v.map((x) => x.programaId),
-      })),
-    };
+  opciones() {
+    return opcionesCurso(this.prisma);
   }
 
   async listar(f: D<'filtro'>) {
@@ -86,7 +44,15 @@ export class CursosService {
       this.prisma.curso.findMany({
         where,
         include: {
-          unidad: { select: { id: true, nombre: true, activo: true } },
+          unidad: {
+            select: {
+              id: true,
+              nombre: true,
+              activo: true,
+              semestre: true,
+              malla: { select: { nombre: true } },
+            },
+          },
           sede: { select: { codigo: true } },
           programa: { select: { nombre: true } },
           docente: { select: { id: true, nombreCompleto: true } },
@@ -136,26 +102,36 @@ export class CursosService {
     return { sedeId: sede?.id, programaId: programa?.id };
   }
 
-  /** La unidad debe ser de la base de conocimiento del programa y el semestre, existir en él. */
-  private async programaPrincipal(programaId: number, unidadId: number, semestre: number) {
+  /**
+   * La materia debe ser del programa y el semestre, existir en su malla. Para asignarla a un
+   * curso la malla debe estar vigente; los cursos anteriores conservan la suya.
+   */
+  private async programaPrincipal(
+    programaId: number,
+    unidadId: number,
+    semestre: number,
+    asigna: boolean,
+  ) {
     const [programa, unidad] = await Promise.all([
       this.prisma.programa.findUniqueOrThrow({
         where: { id: programaId },
-        select: {
-          id: true,
-          semestres: true,
-          cicloDe: { select: { programaId: true, programa: { select: { semestres: true } } } },
-        },
+        select: { id: true, cicloDe: { select: { programaId: true } } },
       }),
-      this.prisma.unidadFormacion.findUniqueOrThrow({ where: { id: unidadId } }),
+      this.prisma.unidadFormacion.findUniqueOrThrow({
+        where: { id: unidadId },
+        include: { malla: true },
+      }),
     ]);
     const principal = principalDe(programa);
     if (unidad.programaId !== principal) {
       throw new BadRequestException('La unidad no es de la base de conocimiento de ese programa.');
     }
-    const semestres = programa.cicloDe?.programa.semestres ?? programa.semestres;
+    const { estado, nombre, semestres } = unidad.malla;
+    if (asigna && estado !== 'VIGENTE') {
+      throw new BadRequestException(`La malla ${nombre} no está vigente.`);
+    }
     if (semestre > semestres) {
-      throw new BadRequestException(`El programa tiene ${semestres} semestres.`);
+      throw new BadRequestException(`La malla tiene ${semestres} semestres.`);
     }
     return principal;
   }
@@ -178,7 +154,7 @@ export class CursosService {
     const ref = await this.referencias(d);
     const sedeId = ref.sedeId as number;
     const programaId = ref.programaId as number;
-    const principal = await this.programaPrincipal(programaId, d.unidadId, d.semestreOferta);
+    const principal = await this.programaPrincipal(programaId, d.unidadId, d.semestreOferta, true);
     return this.guardar(() =>
       this.prisma.$transaction(async (tx) => {
         const curso = await tx.curso.create({
@@ -223,7 +199,10 @@ export class CursosService {
       programaId !== curso.programaId ||
       unidadId !== curso.unidadId ||
       semestre !== curso.semestreOferta;
-    if (cambia) await this.programaPrincipal(programaId, unidadId, semestre);
+    if (cambia) {
+      const asigna = unidadId !== curso.unidadId;
+      await this.programaPrincipal(programaId, unidadId, semestre, asigna);
+    }
     return this.guardar(() =>
       this.prisma.$transaction(async (tx) => {
         const nuevo = await tx.curso.update({

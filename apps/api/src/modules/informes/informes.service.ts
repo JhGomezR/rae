@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { materiasDelPeriodo } from '../mallas/mallas.consultas';
 import { PlanService } from '../resultados/plan.service';
 import { ResultadosService } from '../resultados/resultados.service';
 import { CompetenciaPlan, construirContenido, DatosInforme } from './constructor-informes';
@@ -48,10 +49,10 @@ export class InformesService {
     if (!periodo) return null;
     // Los informes institucionales son del programa base (Ingeniería de Sistemas por ciclos).
     const programaId = await this.resultados.programa();
-    const [encuestas, totalUnidades, recomendacionesPeriodo, seguimientos, plan, ajustes] =
+    const [encuestas, materias, recomendacionesPeriodo, seguimientos, plan, ajustes] =
       await Promise.all([
         this.resultados.cargar(periodo.id, undefined, { programaId }),
-        this.prisma.unidadFormacion.count({ where: { activo: true, programaId } }),
+        materiasDelPeriodo(this.prisma, programaId, periodo),
         this.prisma.recomendacion.count({
           where: { periodoId: periodo.id, unidad: { programaId } },
         }),
@@ -68,7 +69,7 @@ export class InformesService {
     const base: DatosInforme = {
       periodo: { codigo: periodo.codigo, anio: periodo.anio, numero: periodo.numero },
       encuestas,
-      totalUnidades,
+      totalUnidades: materias.length,
       recomendacionesPeriodo,
       seguimientos: seguimientos.map((s) => s.estado),
       competencias: Array.isArray(competencias) ? (competencias as CompetenciaPlan[]) : [],

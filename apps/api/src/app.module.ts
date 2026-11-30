@@ -17,6 +17,7 @@ import { CursosModule } from './modules/cursos/cursos.module';
 import { EncuestasModule } from './modules/encuestas/encuestas.module';
 import { FacultadesModule } from './modules/facultades/facultades.module';
 import { InformesModule } from './modules/informes/informes.module';
+import { MallasModule } from './modules/mallas/mallas.module';
 import { MatriculasModule } from './modules/matriculas/matriculas.module';
 import { NotificacionesModule } from './modules/notificaciones/notificaciones.module';
 import { PeriodosModule } from './modules/periodos/periodos.module';
@@ -43,6 +44,7 @@ import { UsuariosModule } from './modules/usuarios/usuarios.controller';
     SaludModule,
     UsuariosModule,
     FacultadesModule,
+    MallasModule,
     CurriculoModule,
     PeriodosModule,
     MatriculasModule,
