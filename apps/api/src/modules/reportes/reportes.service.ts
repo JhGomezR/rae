@@ -1,10 +1,10 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import { Momento, nivelDePct, Rol } from '@rae/shared';
+import { CICLOS_PROGRAMA, Momento, nivelDePct, Rol } from '@rae/shared';
 import ExcelJS from 'exceljs';
 import type { Response } from 'express';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces';
 import { crearImpresora } from '../../infrastructure/pdf/impresora';
-import { CURSO_VIGENTE } from '../../common/vigencia';
+import { cursoVigenteDe } from '../../common/vigencia';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { PlanService } from '../resultados/plan.service';
 import { ResultadosService } from '../resultados/resultados.service';
@@ -68,9 +68,16 @@ export class ReportesService {
     private readonly plan: PlanService,
   ) {}
 
-  async matriz(res: Response, rol: Rol, momento: Momento, periodoId?: number): Promise<void> {
+  async matriz(
+    res: Response,
+    rol: Rol,
+    momento: Momento,
+    periodoId?: number,
+    programaId?: number,
+  ): Promise<void> {
     const periodo = await this.resultados.periodo(periodoId);
     if (!periodo) throw new NotFoundException('No hay un periodo activo.');
+    const vigente = cursoVigenteDe(await this.resultados.programa(programaId));
     const esDocente = rol === Rol.DOCENTE;
     const columnas = esDocente ? COL_DOCENTE : COL_ESTUDIANTE;
     const nombre = `matriz-${esDocente ? 'profesores' : 'estudiantes'}-${momento.toLowerCase()}-${periodo.codigo}.xlsx`;
@@ -102,7 +109,7 @@ export class ReportesService {
           momento,
           estado: 'ENVIADA',
           id: { gt: ultimoId },
-          curso: CURSO_VIGENTE,
+          curso: vigente,
         },
         orderBy: { id: 'asc' },
         take: 200,
@@ -127,7 +134,10 @@ export class ReportesService {
             momento === Momento.APRECIACION ? 'Apreciación' : 'Alcance',
             e.curso.unidad.id,
             e.curso.unidad.nombre,
-            `${e.curso.unidad.semestre} · ${e.curso.unidad.ciclo === 'TECNOLOGICO' ? 'Tecnológico' : 'Profesional'}`,
+            [
+              e.curso.unidad.semestre,
+              ...(e.curso.unidad.ciclo ? [CICLOS_PROGRAMA[e.curso.unidad.ciclo]] : []),
+            ].join(' · '),
             e.curso.sede.codigo,
             e.curso.grupo,
             seguro(e.usuario.nombreCompleto),
@@ -171,8 +181,8 @@ export class ReportesService {
     await libro.commit();
   }
 
-  async planPdf(res: Response, periodoId?: number): Promise<void> {
-    const { periodo, caracteristicas } = await this.plan.calcular(periodoId);
+  async planPdf(res: Response, periodoId?: number, programaId?: number): Promise<void> {
+    const { periodo, caracteristicas } = await this.plan.calcular(periodoId, programaId);
     if (!periodo) throw new NotFoundException('No hay un periodo activo.');
     const printer = crearImpresora();
     const ESTADOS: Record<string, string> = {

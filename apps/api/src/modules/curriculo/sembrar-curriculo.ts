@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { Prisma, PrismaClient } from '@prisma/client';
+import { programaBaseId } from '../facultades/programas.consultas';
 import { normalizarNombreUnidad } from '@rae/shared';
 
 interface CompSemilla {
@@ -176,6 +177,7 @@ export async function restaurarUnidad(prisma: PrismaClient, id: number): Promise
 /** Idempotente: no pisa las unidades que el administrador editó. */
 export async function sembrarCurriculo(prisma: PrismaClient): Promise<void> {
   const s = cargarSemilla();
+  const programaId = await programaBaseId(prisma);
   for (const u of s.unidades) {
     const datos = {
       nombre: u.nombre,
@@ -188,7 +190,7 @@ export async function sembrarCurriculo(prisma: PrismaClient): Promise<void> {
     if (previa?.editado) continue;
     await prisma.unidadFormacion.upsert({
       where: { id: u.id },
-      create: { id: u.id, ...datos },
+      create: { id: u.id, programaId, ...datos },
       update: datos,
     });
     await sembrarContenido(prisma, u, s);

@@ -88,9 +88,22 @@ export const COMPONENTES_PERMISOS: ComponentePermisos[] = [
     componente: 'Gestión académica',
     modulos: [
       {
+        clave: 'facultades',
+        nombre: 'Facultades y programas',
+        descripcion: 'Facultades, programas de pregrado y posgrado, y sus personas',
+        icono: 'institucion',
+        acciones: {
+          ver: 'Ver facultades, programas y personas vinculadas',
+          crear: 'Crear facultades y programas',
+          editar: 'Editar o inactivar facultades, programas y ciclos',
+          eliminar: 'Eliminar facultades y programas sin información',
+        },
+        especiales: { 'facultades.vincular': 'Vincular docentes y estudiantes' },
+      },
+      {
         clave: 'curriculo',
         nombre: 'Base de conocimiento',
-        descripcion: 'Unidades, competencias, resultados y preguntas',
+        descripcion: 'Unidades, competencias, resultados y preguntas de cada programa',
         icono: 'libro',
         acciones: {
           ver: 'Ver la base de conocimiento',

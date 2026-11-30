@@ -1,5 +1,6 @@
 'use client';
 
+import { useProgramaResultados } from '@/components/programas/useProgramaResultados';
 import { ChipNivel, Encabezado, Estado, SinDatos } from '@/components/ui';
 import { useDatos } from '@/lib/api';
 
@@ -19,15 +20,18 @@ interface Fila {
 const brecha = (v: number | null) => (v === null ? '—' : `${v > 0 ? '+' : ''}${v}`);
 
 export default function ComparativoPage() {
+  const programa = useProgramaResultados();
   const { datos, error, cargando } = useDatos<{ periodo: string | null; filas: Fila[] }>(
-    '/resultados/comparativo',
+    programa.ruta('/resultados/comparativo'),
   );
   return (
     <>
       <Encabezado
         titulo="Comparativo"
         texto="Lo que se esperaba frente a lo que se alcanzó, por unidad de formación."
-      />
+      >
+        {programa.selector}
+      </Encabezado>
       <Estado cargando={cargando} error={error}>
         {datos?.filas.length ? (
           <div className="tabla-wrap">

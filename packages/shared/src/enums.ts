@@ -30,7 +30,11 @@ export type TipoItem = (typeof TipoItem)[keyof typeof TipoItem];
 export const NivelPregunta = { ESTUDIANTE: 'ESTUDIANTE', DOCENTE: 'DOCENTE' } as const;
 export type NivelPregunta = (typeof NivelPregunta)[keyof typeof NivelPregunta];
 
-export const Ciclo = { TECNOLOGICO: 'TECNOLOGICO', PROFESIONAL: 'PROFESIONAL' } as const;
+export const Ciclo = {
+  TECNICO: 'TECNICO',
+  TECNOLOGICO: 'TECNOLOGICO',
+  PROFESIONAL: 'PROFESIONAL',
+} as const;
 export type Ciclo = (typeof Ciclo)[keyof typeof Ciclo];
 
 export const TipoEstrategia = { DIDACTICA: 'DIDACTICA', ACTIVA: 'ACTIVA' } as const;

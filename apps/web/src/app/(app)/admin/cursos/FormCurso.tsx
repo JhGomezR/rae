@@ -1,14 +1,22 @@
 'use client';
 
+import { MAX_SEMESTRES } from '@rae/shared';
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
 
 export interface Opciones {
   periodos: { id: number; codigo: string; activo: boolean }[];
   sedes: { id: number; codigo: string }[];
-  programas: { id: number; nombre: string }[];
-  unidades: { id: number; nombre: string; semestre: number }[];
-  docentes: { id: number; nombreCompleto: string; documento: string }[];
+  programas: {
+    id: number;
+    nombre: string;
+    semestres: number;
+    /** Programa dueño de la base de conocimiento (para un ciclo, el propedéutico). */
+    principalId: number;
+    principal: string;
+  }[];
+  unidades: { id: number; nombre: string; semestre: number; programaId: number }[];
+  docentes: { id: number; nombreCompleto: string; documento: string; programas: number[] }[];
 }
 export interface ValoresCurso {
   periodoId: number;
@@ -33,18 +41,45 @@ export function FormCurso({
   onListo: () => Promise<void>;
 }) {
   const activo = opciones.periodos.find((p) => p.activo) ?? opciones.periodos[0];
+  // Para un curso nuevo se parte de un programa que ya tenga unidades.
+  const conUnidades =
+    opciones.programas.find((p) => opciones.unidades.some((u) => u.programaId === p.principalId)) ??
+    opciones.programas[0];
+  const primera = opciones.unidades.find((u) => u.programaId === conUnidades?.principalId);
   const [v, setV] = useState<ValoresCurso>(
     inicial ?? {
       periodoId: activo?.id ?? 0,
-      unidadId: opciones.unidades[0]?.id ?? 0,
+      unidadId: primera?.id ?? 0,
       docenteId: opciones.docentes[0]?.id ?? 0,
       sede: opciones.sedes[0]?.codigo ?? '',
-      programa: opciones.programas[0]?.nombre ?? '',
+      programa: conUnidades?.nombre ?? '',
       grupo: 'A',
-      semestreOferta: opciones.unidades[0]?.semestre ?? 1,
+      semestreOferta: primera?.semestre ?? 1,
     },
   );
   const [error, setError] = useState('');
+  const programa = opciones.programas.find((p) => p.nombre === v.programa);
+  const unidadesDe = (principalId?: number) =>
+    opciones.unidades.filter((u) => u.programaId === principalId);
+  const unidades = unidadesDe(programa?.principalId);
+  const principal = opciones.programas.find((p) => p.id === programa?.principalId);
+  const semestres = principal?.semestres ?? programa?.semestres ?? MAX_SEMESTRES;
+  const esVinculado = (d: Opciones['docentes'][number]) =>
+    !!programa && d.programas.includes(programa.principalId);
+  const docentes = [
+    ['Vinculados al programa', opciones.docentes.filter(esVinculado)],
+    ['Otros docentes', opciones.docentes.filter((d) => !esVinculado(d))],
+  ] as const;
+  /** Al pasar a otro programa, la unidad debe ser de su base de conocimiento. */
+  const cambiarPrograma = (nombre: string) => {
+    const nuevo = opciones.programas.find((p) => p.nombre === nombre);
+    if (nuevo?.principalId === programa?.principalId) {
+      setV({ ...v, programa: nombre });
+      return;
+    }
+    const u = unidadesDe(nuevo?.principalId)[0];
+    setV({ ...v, programa: nombre, unidadId: u?.id ?? 0, semestreOferta: u?.semestre ?? 1 });
+  };
   const cambiar = <K extends keyof ValoresCurso>(k: K, valor: ValoresCurso[K]) =>
     setV({ ...v, [k]: valor });
 
@@ -84,6 +119,22 @@ export function FormCurso({
         </label>
       )}
       <label className="text-sm font-semibold sm:col-span-2">
+        Programa o ciclo
+        <select
+          className="input mt-1 font-normal"
+          value={v.programa}
+          onChange={(e) => cambiarPrograma(e.target.value)}
+        >
+          {!programa && <option value={v.programa}>{v.programa || 'Selecciona'}</option>}
+          {opciones.programas.map((p) => (
+            <option key={p.id} value={p.nombre}>
+              {p.nombre}
+              {p.principal === p.nombre ? '' : ` (ciclo de ${p.principal})`}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="text-sm font-semibold sm:col-span-2">
         Unidad de formación
         <select
           className="input mt-1 font-normal"
@@ -97,7 +148,8 @@ export function FormCurso({
             });
           }}
         >
-          {opciones.unidades.map((u) => (
+          {!unidades.length && <option value={0}>Este programa aún no tiene unidades</option>}
+          {unidades.map((u) => (
             <option key={u.id} value={u.id}>
               {u.semestre} · {u.nombre}
             </option>
@@ -111,11 +163,18 @@ export function FormCurso({
           value={v.docenteId}
           onChange={(e) => cambiar('docenteId', Number(e.target.value))}
         >
-          {opciones.docentes.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.nombreCompleto} · {d.documento}
-            </option>
-          ))}
+          {docentes.map(
+            ([grupo, lista]) =>
+              lista.length > 0 && (
+                <optgroup key={grupo} label={grupo}>
+                  {lista.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.nombreCompleto} · {d.documento}
+                    </option>
+                  ))}
+                </optgroup>
+              ),
+          )}
         </select>
       </label>
       <label className="text-sm font-semibold">
@@ -145,23 +204,6 @@ export function FormCurso({
           ))}
         </datalist>
       </label>
-      <label className="text-sm font-semibold sm:col-span-2">
-        Programa
-        <input
-          className="input mt-1 font-normal"
-          list="programas"
-          required
-          minLength={3}
-          maxLength={120}
-          value={v.programa}
-          onChange={(e) => cambiar('programa', e.target.value)}
-        />
-        <datalist id="programas">
-          {opciones.programas.map((p) => (
-            <option key={p.id} value={p.nombre} />
-          ))}
-        </datalist>
-      </label>
       <label className="text-sm font-semibold">
         Semestre de oferta
         <select
@@ -169,7 +211,7 @@ export function FormCurso({
           value={v.semestreOferta}
           onChange={(e) => cambiar('semestreOferta', Number(e.target.value))}
         >
-          {Array.from({ length: 10 }, (_, i) => (
+          {Array.from({ length: semestres }, (_, i) => (
             <option key={i + 1} value={i + 1}>
               {i + 1}
             </option>
@@ -177,7 +219,9 @@ export function FormCurso({
         </select>
       </label>
       <div className="flex items-end sm:col-span-2 lg:col-span-3">
-        <button className="btn btn-primary">{cursoId ? 'Guardar cambios' : 'Crear curso'}</button>
+        <button className="btn btn-primary" disabled={!v.unidadId || !programa}>
+          {cursoId ? 'Guardar cambios' : 'Crear curso'}
+        </button>
       </div>
       {error && (
         <p role="alert" className="text-sm text-err sm:col-span-2 lg:col-span-3">

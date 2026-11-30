@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Momento, Rol } from '@rae/shared';
-import { CURSO_VIGENTE } from '../../common/vigencia';
+import { cursoVigenteDe } from '../../common/vigencia';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { EncuestaCargada, nivelRespuesta } from './resultados.service';
 
@@ -22,10 +22,11 @@ interface Esperada {
 export class PanelService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async calcular(periodoId: number, enviadas: EncuestaCargada[]) {
+  async calcular(periodoId: number, programaId: number, enviadas: EncuestaCargada[]) {
+    const vigente = cursoVigenteDe(programaId);
     const [cursos, inscripciones, encuestas] = await Promise.all([
       this.prisma.curso.findMany({
-        where: { periodoId, ...CURSO_VIGENTE },
+        where: { periodoId, ...vigente },
         select: {
           id: true,
           docenteId: true,
@@ -34,11 +35,11 @@ export class PanelService {
         },
       }),
       this.prisma.inscripcion.findMany({
-        where: { activa: true, curso: { periodoId, ...CURSO_VIGENTE } },
+        where: { activa: true, curso: { periodoId, ...vigente } },
         select: { cursoId: true, estudianteId: true },
       }),
       this.prisma.encuesta.findMany({
-        where: { periodoId, curso: CURSO_VIGENTE },
+        where: { periodoId, curso: vigente },
         select: { cursoId: true, usuarioId: true, momento: true, estado: true },
       }),
     ]);

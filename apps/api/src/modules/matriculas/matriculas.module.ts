@@ -5,6 +5,7 @@ import {
   Get,
   Injectable,
   Module,
+  NotFoundException,
   Param,
   ParseIntPipe,
   Post,
@@ -32,11 +33,15 @@ export class ConsultasMatriculaService {
     });
   }
 
-  crearAlias(d: z.output<typeof alias>) {
+  /** El alias vale en el programa de la unidad: el mismo nombre puede existir en otro. */
+  async crearAlias(d: z.output<typeof alias>) {
     const clave = normalizarNombreUnidad(d.alias);
+    const unidad = await this.prisma.unidadFormacion.findUnique({ where: { id: d.unidadId } });
+    if (!unidad) throw new NotFoundException('La unidad no existe.');
+    const { programaId } = unidad;
     return this.prisma.aliasUnidad.upsert({
-      where: { alias: clave },
-      create: { alias: clave, unidadId: d.unidadId },
+      where: { programaId_alias: { programaId, alias: clave } },
+      create: { programaId, alias: clave, unidadId: d.unidadId },
       update: { unidadId: d.unidadId },
     });
   }

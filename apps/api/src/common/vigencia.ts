@@ -11,3 +11,7 @@ export const CURSO_VIGENTE = {
   activo: true,
   unidad: { activo: true },
 } satisfies Prisma.CursoWhereInput;
+
+/** Curso vigente cuya unidad es de la base de conocimiento del programa (incluye sus ciclos). */
+export const cursoVigenteDe = (programaId: number) =>
+  ({ activo: true, unidad: { activo: true, programaId } }) satisfies Prisma.CursoWhereInput;

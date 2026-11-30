@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { BarraApilada, BarrasPct, Dona } from '@/components/graficos';
 import { ChipNivel, Encabezado, Estado, Kpi, SinDatos } from '@/components/ui';
+import { useProgramaResultados } from '@/components/programas/useProgramaResultados';
 import { api, useDatos } from '@/lib/api';
 
 interface Avance {
@@ -216,7 +217,13 @@ function Graficas({
 }
 
 export default function PanelPage() {
-  const { datos: d, error, cargando, recargar } = useDatos<Panel>('/resultados/panel');
+  const programa = useProgramaResultados();
+  const {
+    datos: d,
+    error,
+    cargando,
+    recargar,
+  } = useDatos<Panel>(programa.ruta('/resultados/panel'));
   const [momento, setMomento] = useState<'APRECIACION' | 'ALCANCE' | null>(null);
   const activo =
     momento ??
@@ -225,7 +232,9 @@ export default function PanelPage() {
 
   return (
     <>
-      <Encabezado titulo="Panel" texto={d?.periodo ? `Periodo ${d.periodo.codigo}` : undefined} />
+      <Encabezado titulo="Panel" texto={d?.periodo ? `Periodo ${d.periodo.codigo}` : undefined}>
+        {programa.selector}
+      </Encabezado>
       <Estado cargando={cargando && !d} error={error}>
         {!d?.periodo || !e || !d.estadisticas ? (
           <div className="card space-y-3">

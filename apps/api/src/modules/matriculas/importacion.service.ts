@@ -4,11 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Curso } from '@prisma/client';
 import { claveInicial, normalizarNombreUnidad, parsearNombre, Rol } from '@rae/shared';
 import * as argon2 from 'argon2';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
-import { FilaConsolidado, leerConsolidado } from './lector-consolidado';
+import { principalDe } from '../facultades/programas.consultas';
+import { FilaConsolidado, leerConsolidado, ProgramaConsolidado } from './lector-consolidado';
+import { corregirSemestres, Principales, vincularDelConsolidado } from './vinculos-consolidado';
 
 const LOTE = 500;
 const CONCURRENCIA_HASH = 4;
@@ -26,23 +28,46 @@ const claveCurso = (p: number, s: number, g: number, u: number, grupo: string, d
 export class ImportacionService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async mapaUnidades(): Promise<Map<string, number>> {
-    const [unidades, alias] = await Promise.all([
+  /** Programas y ciclos organizados en Facultades, cada uno con las unidades de su base. */
+  private async mapaProgramas(): Promise<Map<string, ProgramaConsolidado>> {
+    const [programas, unidades, alias] = await Promise.all([
+      this.prisma.programa.findMany({
+        where: { activo: true, facultadId: { not: null } },
+        select: { id: true, nombre: true, cicloDe: { select: { programaId: true } } },
+      }),
       this.prisma.unidadFormacion.findMany({
         where: { activo: true },
-        select: { id: true, nombreClave: true },
+        select: { id: true, nombreClave: true, semestre: true, programaId: true },
       }),
-      this.prisma.aliasUnidad.findMany(),
+      this.prisma.aliasUnidad.findMany({ where: { unidad: { activo: true } } }),
     ]);
-    const mapa = new Map(unidades.map((u) => [u.nombreClave, u.id]));
-    for (const a of alias) mapa.set(a.alias, a.unidadId);
-    return mapa;
+    const bases = new Map<number, ProgramaConsolidado['unidades']>();
+    const base = (programaId: number) => {
+      const b = bases.get(programaId) ?? new Map<string, { id: number; semestre: number }>();
+      bases.set(programaId, b);
+      return b;
+    };
+    const porId = new Map(unidades.map((u) => [u.id, u]));
+    for (const u of unidades) base(u.programaId).set(u.nombreClave, u);
+    for (const a of alias) {
+      const u = porId.get(a.unidadId);
+      if (u) base(a.programaId).set(a.alias, u);
+    }
+    return new Map(
+      programas.map((p) => {
+        const principalId = principalDe(p);
+        return [
+          normalizarNombreUnidad(p.nombre),
+          { nombre: p.nombre, principalId, unidades: base(principalId) },
+        ];
+      }),
+    );
   }
 
   async previsualizar(nombre: string, archivo: Buffer, usuarioId: number) {
     let lectura;
     try {
-      lectura = await leerConsolidado(archivo, await this.mapaUnidades());
+      lectura = await leerConsolidado(archivo, await this.mapaProgramas());
     } catch (e) {
       throw new BadRequestException(
         e instanceof Error && e.message.startsWith('Faltan')
@@ -50,7 +75,7 @@ export class ImportacionService {
           : 'No se pudo leer el archivo. Verifica que sea un Excel válido.',
       );
     }
-    const { filas, errores, unidadesSinEmparejar, ambiguos, totalFilas } = lectura;
+    const { filas, errores, ambiguos, totalFilas } = lectura;
     const estudiantes = new Set(filas.map((f) => f.idEstudiante));
     const docentes = new Set(filas.map((f) => f.idDocente));
     const existentes = new Set(
@@ -80,7 +105,8 @@ export class ImportacionService {
       ).size,
       inscripciones: filas.length,
       nombresPorRevisar: ambiguos,
-      unidadesSinEmparejar,
+      unidadesSinEmparejar: lectura.unidadesSinEmparejar.map((u) => ({ ...u })),
+      programasSinRegistrar: lectura.programasSinRegistrar,
     };
     const fila = await this.prisma.importacion.create({
       data: {
@@ -176,16 +202,26 @@ export class ImportacionService {
       sedes.set(codigo, s.id);
     }
     const programas = new Map<string, number>();
+    const principales: Principales = new Map();
     for (const nombre of new Set(filas.map((f) => f.programa))) {
-      const ciclo = /TECNOLOG/i.test(normalizarNombreUnidad(nombre))
-        ? 'TECNOLOGICO'
-        : 'PROFESIONAL';
-      const p = await tx.programa.upsert({
+      const p = await tx.programa.findUnique({
         where: { nombre },
-        update: {},
-        create: { nombre, ciclo },
+        select: {
+          id: true,
+          semestres: true,
+          cicloDe: { select: { programaId: true, programa: { select: { semestres: true } } } },
+        },
       });
+      if (!p) {
+        throw new ConflictException(
+          `El programa ${nombre} cambió desde la vista previa: vuelve a cargar el archivo.`,
+        );
+      }
       programas.set(nombre, p.id);
+      principales.set(nombre, {
+        id: principalDe(p),
+        semestres: p.cicloDe?.programa.semestres ?? p.semestres,
+      });
     }
     for (const l of lotes(nuevos)) await tx.usuario.createMany({ data: l, skipDuplicates: true });
 
@@ -199,6 +235,7 @@ export class ImportacionService {
       for (const u of encontrados) usuarios.set(u.documento, u.id);
     }
     const id = <T>(m: Map<T, number>, k: T) => m.get(k) as number;
+    await vincularDelConsolidado(tx, filas, principales, usuarios);
     const cursosData = new Map<string, Prisma.CursoCreateManyInput>();
     for (const f of filas) {
       const d = {
@@ -217,12 +254,10 @@ export class ImportacionService {
     }
     const idsPeriodo = [...periodos.values()];
     const cursos = await tx.curso.findMany({ where: { periodoId: { in: idsPeriodo } } });
-    const porClave = new Map(
-      cursos.map((c) => [
-        claveCurso(c.periodoId, c.sedeId, c.programaId, c.unidadId, c.grupo, c.docenteId),
-        c.id,
-      ]),
-    );
+    const claveDe = (c: Curso) =>
+      claveCurso(c.periodoId, c.sedeId, c.programaId, c.unidadId, c.grupo, c.docenteId);
+    await corregirSemestres(tx, cursos, (c) => cursosData.get(claveDe(c))?.semestreOferta);
+    const porClave = new Map(cursos.map((c) => [claveDe(c), c.id]));
     const inscripciones = new Map<string, Prisma.InscripcionCreateManyInput>();
     for (const f of filas) {
       const cursoId = id(

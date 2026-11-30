@@ -29,13 +29,19 @@ interface Pagina {
 export default function CursosPage() {
   const { puede } = usePermisos();
   const [q, setQ] = useState('');
+  const [programa, setPrograma] = useState('');
   const [estado, setEstado] = useState('todos');
   const [pagina, setPagina] = useState(1);
   const [abierto, setAbierto] = useState<{ id: number; panel: 'editar' | 'estudiantes' } | null>(
     null,
   );
   const [aviso, setAviso] = useState('');
-  const params = new URLSearchParams({ pagina: String(pagina), estado, ...(q ? { q } : {}) });
+  const params = new URLSearchParams({
+    pagina: String(pagina),
+    estado,
+    ...(q ? { q } : {}),
+    ...(programa ? { programaId: programa } : {}),
+  });
   const { datos, error, cargando, recargar } = useDatos<Pagina>(`/cursos?${params}`);
   const { datos: opciones } = useDatos<Opciones>('/cursos/opciones');
 
@@ -80,6 +86,26 @@ export default function CursosPage() {
         </details>
       )}
       <div className="mb-4 flex flex-wrap items-end gap-3">
+        <label className="text-sm font-semibold">
+          Programa
+          <select
+            className="input mt-1 font-normal"
+            value={programa}
+            onChange={(e) => {
+              setPrograma(e.target.value);
+              setPagina(1);
+            }}
+          >
+            <option value="">Todos</option>
+            {opciones?.programas
+              .filter((p) => p.id === p.principalId)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.nombre}
+                </option>
+              ))}
+          </select>
+        </label>
         <label className="min-w-0 flex-1 text-sm font-semibold sm:max-w-sm">
           Buscar por unidad, docente o grupo
           <input
@@ -196,7 +222,12 @@ export default function CursosPage() {
                                   sede: c.sede.codigo,
                                   programa: c.programa.nombre,
                                   grupo: c.grupo,
-                                  semestreOferta: c.semestreOferta,
+                                  // Los cursos importados antes podían quedar en 0.
+                                  semestreOferta:
+                                    c.semestreOferta ||
+                                    (opciones.unidades.find((u) => u.id === c.unidad.id)
+                                      ?.semestre ??
+                                      1),
                                 }}
                                 onListo={async () => {
                                   setAviso('Curso actualizado.');

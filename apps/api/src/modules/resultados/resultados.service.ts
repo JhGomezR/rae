@@ -1,13 +1,15 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { Momento, nivelDePct, Rol } from '@rae/shared';
-import { CURSO_VIGENTE, ITEM_VIGENTE } from '../../common/vigencia';
+import { cursoVigenteDe, ITEM_VIGENTE } from '../../common/vigencia';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ES_PRINCIPAL, programaBaseId } from '../facultades/programas.consultas';
 
 export interface Filtros {
   periodoId?: number;
   semestre?: number;
   sedeId?: number;
+  /** Programa principal; si falta, el programa base. */
   programaId?: number;
   docenteId?: number;
 }
@@ -75,7 +77,29 @@ export class ResultadosService {
     return p;
   }
 
-  cargar(periodoId: number, momento?: Momento, f: Filtros = {}): Promise<EncuestaCargada[]> {
+  /** Mezclar programas no tiene sentido: cada uno tiene su malla y sus competencias. */
+  async programa(programaId?: number): Promise<number> {
+    if (!programaId) return programaBaseId(this.prisma);
+    const p = await this.prisma.programa.findFirst({ where: { id: programaId, ...ES_PRINCIPAL } });
+    if (!p) throw new NotFoundException('Programa no encontrado.');
+    return p.id;
+  }
+
+  /** Programas para elegir en las pantallas de resultados, con el programa base primero. */
+  async programas() {
+    const [base, programas] = await Promise.all([
+      programaBaseId(this.prisma),
+      this.prisma.programa.findMany({
+        where: { ...ES_PRINCIPAL, activo: true, unidades: { some: {} } },
+        select: { id: true, nombre: true, semestres: true },
+        orderBy: { nombre: 'asc' },
+      }),
+    ]);
+    return programas.sort((a, b) => Number(b.id === base) - Number(a.id === base));
+  }
+
+  async cargar(periodoId: number, momento?: Momento, f: Filtros = {}): Promise<EncuestaCargada[]> {
+    const programaId = await this.programa(f.programaId);
     return this.prisma.encuesta.findMany({
       where: {
         periodoId,
@@ -83,9 +107,12 @@ export class ResultadosService {
         ...(momento ? { momento } : {}),
         curso: {
           activo: true,
-          unidad: { activo: true, ...(f.semestre ? { semestre: f.semestre } : {}) },
+          unidad: {
+            activo: true,
+            programaId,
+            ...(f.semestre ? { semestre: f.semestre } : {}),
+          },
           ...(f.sedeId ? { sedeId: f.sedeId } : {}),
-          ...(f.programaId ? { programaId: f.programaId } : {}),
           ...(f.docenteId ? { docenteId: f.docenteId } : {}),
         },
       },
@@ -99,9 +126,10 @@ export class ResultadosService {
     });
   }
 
-  private unidades(semestre?: number) {
+  private async unidades(f: Filtros) {
+    const programaId = await this.programa(f.programaId);
     return this.prisma.unidadFormacion.findMany({
-      where: { activo: true, ...(semestre ? { semestre } : {}) },
+      where: { activo: true, programaId, ...(f.semestre ? { semestre: f.semestre } : {}) },
       select: { id: true, nombre: true, semestre: true },
       orderBy: [{ semestre: 'asc' }, { id: 'asc' }],
     });
@@ -112,7 +140,7 @@ export class ResultadosService {
     if (!p) return { periodo: null, filas: [] };
     const [encuestas, unidades] = await Promise.all([
       this.cargar(p.id, momento, f),
-      this.unidades(f.semestre),
+      this.unidades(f),
     ]);
     const filas = unidades
       .map((u) => {
@@ -141,7 +169,9 @@ export class ResultadosService {
     });
     if (!unidad) throw new NotFoundException('Unidad no encontrada.');
     const encuestas = p
-      ? (await this.cargar(p.id, momento)).filter((e) => e.curso.unidadId === unidadId)
+      ? (await this.cargar(p.id, momento, { programaId: unidad.programaId })).filter(
+          (e) => e.curso.unidadId === unidadId,
+        )
       : [];
     const deRol = (rol: Rol, itemId: number) =>
       encuestas
@@ -174,7 +204,7 @@ export class ResultadosService {
     if (!p) return { periodo: null, filas: [] };
     const [encuestas, unidades] = await Promise.all([
       this.cargar(p.id, undefined, f),
-      this.unidades(f.semestre),
+      this.unidades(f),
     ]);
     const nivel = (uid: number, rol: Rol, m: Momento) =>
       nivelPromedio(
@@ -207,16 +237,18 @@ export class ResultadosService {
     return { periodo: p.codigo, filas };
   }
 
-  async panel(periodoId?: number) {
-    const p = await this.periodo(periodoId);
+  async panel(f: Filtros) {
+    const p = await this.periodo(f.periodoId);
     if (!p) return { periodo: null };
+    const programaId = await this.programa(f.programaId);
+    const vigente = cursoVigenteDe(programaId);
     const [encuestas, cursos, inscripciones, unidades] = await Promise.all([
-      this.cargar(p.id),
-      this.prisma.curso.count({ where: { periodoId: p.id, ...CURSO_VIGENTE } }),
+      this.cargar(p.id, undefined, { programaId }),
+      this.prisma.curso.count({ where: { periodoId: p.id, ...vigente } }),
       this.prisma.inscripcion.count({
-        where: { activa: true, curso: { periodoId: p.id, ...CURSO_VIGENTE } },
+        where: { activa: true, curso: { periodoId: p.id, ...vigente } },
       }),
-      this.unidades(),
+      this.unidades({ programaId }),
     ]);
     const esperadas = inscripciones + cursos;
     const participacion = (m: Momento) => {
@@ -233,7 +265,7 @@ export class ResultadosService {
         );
       return { semestre, apreciacion: de(Momento.APRECIACION), alcance: de(Momento.ALCANCE) };
     });
-    const { filas } = await this.comparativo({ periodoId: p.id });
+    const { filas } = await this.comparativo({ periodoId: p.id, programaId });
     const brechas = filas
       .filter((f) => f.estudiantes.brecha !== null)
       .sort((a, b) => (a.estudiantes.brecha as number) - (b.estudiantes.brecha as number))

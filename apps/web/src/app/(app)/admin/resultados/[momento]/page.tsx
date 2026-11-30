@@ -2,6 +2,7 @@
 
 import { useParams } from 'next/navigation';
 import { useState } from 'react';
+import { useProgramaResultados } from '@/components/programas/useProgramaResultados';
 import { ChipNivel, Encabezado, Estado, pct, SinDatos } from '@/components/ui';
 import { descargar, useDatos } from '@/lib/api';
 
@@ -77,17 +78,21 @@ export default function ResultadosPage() {
   const [semestre, setSemestre] = useState('');
   const [sel, setSel] = useState<number | null>(null);
   const [aviso, setAviso] = useState('');
-  const q = semestre ? `?semestre=${semestre}` : '';
+  const programa = useProgramaResultados();
+  // Al cambiar a un programa más corto, el semestre elegido puede no existir.
+  const vigente = Number(semestre) <= programa.semestres ? semestre : '';
+  const q = vigente ? `?semestre=${vigente}` : '';
   const { datos, error, cargando } = useDatos<{ periodo: string | null; filas: Fila[] }>(
-    `/resultados/${momento}${q}`,
+    programa.ruta(`/resultados/${momento}${q}`),
   );
 
   const exportar = async (rol: 'DOCENTE' | 'ESTUDIANTE') => {
     setAviso('Generando…');
     try {
       const m = momento.toUpperCase();
+      const matriz = `/reportes/matriz?rol=${rol}&momento=${m}`;
       await descargar(
-        `/reportes/matriz?rol=${rol}&momento=${m}`,
+        programa.ruta(matriz) ?? matriz,
         `matriz-${rol === 'DOCENTE' ? 'profesores' : 'estudiantes'}-${momento}-${datos?.periodo}.xlsx`,
       );
       setAviso('');
@@ -114,21 +119,24 @@ export default function ResultadosPage() {
           {aviso}
         </p>
       )}
-      <label className="mb-4 block max-w-48 text-sm font-semibold">
-        Semestre
-        <select
-          className="input mt-1 font-normal"
-          value={semestre}
-          onChange={(e) => setSemestre(e.target.value)}
-        >
-          <option value="">Todos</option>
-          {Array.from({ length: 10 }, (_, i) => (
-            <option key={i + 1} value={i + 1}>
-              {i + 1}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="mb-4 flex flex-wrap gap-3">
+        {programa.selector}
+        <label className="block w-48 text-sm font-semibold">
+          Semestre
+          <select
+            className="input mt-1 font-normal"
+            value={vigente}
+            onChange={(e) => setSemestre(e.target.value)}
+          >
+            <option value="">Todos</option>
+            {Array.from({ length: programa.semestres }, (_, i) => (
+              <option key={i + 1} value={i + 1}>
+                {i + 1}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <Estado cargando={cargando && !datos} error={error}>
         {datos?.filas.length ? (
           <div className="tabla-wrap">
@@ -178,7 +186,9 @@ export default function ResultadosPage() {
           </div>
         )}
       </Estado>
-      {sel !== null && <DetalleUnidad key={`${momento}-${sel}`} momento={momento} id={sel} />}
+      {sel !== null && datos?.filas.some((f) => f.id === sel) && (
+        <DetalleUnidad key={`${momento}-${sel}`} momento={momento} id={sel} />
+      )}
     </>
   );
 }

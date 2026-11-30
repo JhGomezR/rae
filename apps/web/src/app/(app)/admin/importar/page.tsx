@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 import { Encabezado, Kpi } from '@/components/ui';
 import { api, useDatos } from '@/lib/api';
@@ -15,7 +16,8 @@ interface Resumen {
   cursos: number;
   inscripciones: number;
   nombresPorRevisar: number;
-  unidadesSinEmparejar: string[];
+  unidadesSinEmparejar: { nombre: string; programa: string; programaId: number }[];
+  programasSinRegistrar: string[];
 }
 interface Vista {
   importacionId: number;
@@ -25,6 +27,8 @@ interface Vista {
 interface Unidad {
   id: number;
   nombre: string;
+  programaId: number;
+  activo: boolean;
 }
 
 export default function ImportarPage() {
@@ -65,9 +69,9 @@ export default function ImportarPage() {
       setArchivo(null);
       setAviso(`Importación aplicada. Usuarios nuevos: ${r.usuariosNuevos}.`);
     });
-  const guardarAlias = (nombre: string) =>
+  const guardarAlias = (nombre: string, clave: string) =>
     correr(async () => {
-      await api('/alias-unidades', 'POST', { alias: nombre, unidadId: Number(alias[nombre]) });
+      await api('/alias-unidades', 'POST', { alias: nombre, unidadId: Number(alias[clave]) });
       await previsualizar();
     });
 
@@ -140,32 +144,48 @@ export default function ImportarPage() {
               logran ingresar (se puede reiniciar en Usuarios).
             </p>
           )}
-          {r.unidadesSinEmparejar.map((n) => (
-            <div key={n} className="card flex flex-wrap items-end gap-3">
-              <label className="min-w-0 flex-1 text-sm font-semibold">
-                Unidad sin emparejar: {n}
-                <select
-                  className="input mt-1 font-normal"
-                  value={alias[n] ?? ''}
-                  onChange={(e) => setAlias({ ...alias, [n]: e.target.value })}
+          {r.programasSinRegistrar.length > 0 && (
+            <p className="card text-sm">
+              Estos programas no están en{' '}
+              <Link className="font-semibold text-primary underline" href="/admin/facultades">
+                Facultades
+              </Link>{' '}
+              (como programa o como ciclo), o están inactivos, y sus filas no se cargarán:{' '}
+              <strong>{r.programasSinRegistrar.join(', ')}</strong>.
+            </p>
+          )}
+          {r.unidadesSinEmparejar.map((n) => {
+            const clave = `${n.programaId}|${n.nombre}`;
+            return (
+              <div key={clave} className="card flex flex-wrap items-end gap-3">
+                <label className="min-w-0 flex-1 text-sm font-semibold">
+                  Unidad sin emparejar: {n.nombre}
+                  <span className="block text-xs font-normal text-faint">{n.programa}</span>
+                  <select
+                    className="input mt-1 font-normal"
+                    value={alias[clave] ?? ''}
+                    onChange={(e) => setAlias({ ...alias, [clave]: e.target.value })}
+                  >
+                    <option value="">Selecciona la unidad</option>
+                    {unidades
+                      ?.filter((u) => u.activo && u.programaId === n.programaId)
+                      .map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.nombre}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <button
+                  className="btn"
+                  disabled={!alias[clave] || ocupado}
+                  onClick={() => void guardarAlias(n.nombre, clave)}
                 >
-                  <option value="">Selecciona la unidad</option>
-                  {unidades?.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.nombre}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button
-                className="btn"
-                disabled={!alias[n] || ocupado}
-                onClick={() => void guardarAlias(n)}
-              >
-                Emparejar
-              </button>
-            </div>
-          ))}
+                  Emparejar
+                </button>
+              </div>
+            );
+          })}
           {vista.errores.length > 0 && (
             <details className="card" open>
               <summary className="cursor-pointer font-semibold">

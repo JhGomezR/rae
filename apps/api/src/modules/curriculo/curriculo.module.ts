@@ -10,14 +10,13 @@ import {
   Patch,
   Post,
   Put,
+  Query,
 } from '@nestjs/common';
 import { NivelPregunta, Rol } from '@rae/shared';
-import { z } from 'zod';
 import { Permiso, Roles } from '../../common/sesion';
 import { ZodPipe } from '../../common/zod.pipe';
-import { CurriculoService, esquemas as e } from './curriculo.service';
-
-type D<K extends keyof typeof e> = z.output<(typeof e)[K]>;
+import { esquemas as e, type DatosCurriculo as D } from './curriculo.esquemas';
+import { CurriculoService } from './curriculo.service';
 
 /** Eliminar = desactivar (activo: false): las respuestas guardadas nunca se pierden. */
 @Roles(Rol.ADMIN)
@@ -26,9 +25,14 @@ type D<K extends keyof typeof e> = z.output<(typeof e)[K]>;
 export class CurriculoController {
   constructor(private readonly servicio: CurriculoService) {}
 
+  @Get('programas')
+  programas() {
+    return this.servicio.programas();
+  }
+
   @Get('unidades')
-  listar() {
-    return this.servicio.listar();
+  listar(@Query(new ZodPipe(e.filtro)) f: D<'filtro'>) {
+    return this.servicio.listar(f);
   }
 
   @Post('unidades')

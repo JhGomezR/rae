@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useProgramaResultados } from '@/components/programas/useProgramaResultados';
 import { Encabezado, Estado, pct, SinDatos } from '@/components/ui';
 import { descargar, useDatos } from '@/lib/api';
 
@@ -48,14 +49,15 @@ const ETIQUETAS: Record<string, [string, boolean?]> = {
 };
 
 export default function PlanPage() {
-  const { datos, error, cargando } = useDatos<Plan>('/plan-mejoramiento');
+  const programa = useProgramaResultados();
+  const { datos, error, cargando } = useDatos<Plan>(programa.ruta('/plan-mejoramiento'));
   const [aviso, setAviso] = useState('');
 
   const pdf = async () => {
     setAviso('Generando…');
     try {
       await descargar(
-        '/reportes/plan-mejoramiento.pdf',
+        programa.ruta('/reportes/plan-mejoramiento.pdf') ?? '/reportes/plan-mejoramiento.pdf',
         `plan-mejoramiento-${datos?.periodo?.codigo}.pdf`,
       );
       setAviso('');
@@ -72,8 +74,9 @@ export default function PlanPage() {
           datos?.periodo ? `Características 18 a 24 · Periodo ${datos.periodo.codigo}` : undefined
         }
       >
+        {programa.selector}
         {datos?.periodo && (
-          <button className="btn" onClick={() => void pdf()}>
+          <button className="btn self-end" onClick={() => void pdf()}>
             Descargar PDF
           </button>
         )}

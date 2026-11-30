@@ -52,7 +52,7 @@ class Cliente {
   }
 }
 
-async function consolidado() {
+async function consolidado(programa = 'INGENIERIA DE SISTEMAS') {
   const libro = new ExcelJS.Workbook();
   const hoja = libro.addWorksheet('Consolidado');
   hoja.addRow([
@@ -71,8 +71,8 @@ async function consolidado() {
     hoja.addRow([
       '2026-2',
       'SEDE-PRUEBA',
-      'INGENIERIA DE SISTEMAS',
-      1,
+      programa,
+      'PRIMER SEMESTRE',
       'A',
       id,
       est,
@@ -148,6 +148,10 @@ async function main() {
   await importar(admin);
   const cursos = await admin.datos('/api/cursos');
   ok(cursos.total === 2, 'importar dos veces no duplica cursos');
+  ok(
+    cursos.datos.every((c) => c.semestreOferta === 1),
+    'el semestre en letras del consolidado se lee como número',
+  );
 
   const periodo = (await admin.datos('/api/periodos')).find((p) => p.codigo === '2026-2');
   ok(periodo?.activo, 'el periodo importado queda activo');
@@ -310,14 +314,21 @@ async function main() {
   console.log('Gestión del currículo');
   const nueva = await admin.datos('/api/curriculo/unidades', {
     metodo: 'POST',
-    json: { nombre: 'Unidad de prueba gestión', semestre: 3, ciclo: 'TECNOLOGICO' },
+    json: { programaId: unidades[0].programaId, nombre: 'Unidad de prueba gestión', semestre: 3 },
   });
-  ok(nueva.id === 63, 'crear unidad nueva');
+  ok(
+    nueva.id === 63 && nueva.ciclo === 'TECNOLOGICO',
+    'crear unidad nueva; su ciclo sale del semestre',
+  );
   ok(
     (
       await admin.pedir('/api/curriculo/unidades', {
         metodo: 'POST',
-        json: { nombre: 'UNIDAD DE PRUEBA GESTION', semestre: 3, ciclo: 'TECNOLOGICO' },
+        json: {
+          programaId: unidades[0].programaId,
+          nombre: 'UNIDAD DE PRUEBA GESTION',
+          semestre: 3,
+        },
       })
     ).status === 409,
     'no se duplica el nombre de una unidad',
@@ -998,6 +1009,252 @@ async function main() {
     'el revisor ve el programador entregado',
   );
 
+  console.log('Facultades y programas');
+  const enviar = (c, ruta, json, metodo = 'POST') => c.pedir(ruta, { metodo, json });
+  const crearDato = (ruta, json) => admin.datos(ruta, { metodo: 'POST', json });
+  const arbol = await admin.datos('/api/facultades');
+  const sistemas = arbol.facultades
+    .flatMap((f) => f.programas)
+    .find((p) => p.nombre === 'INGENIERIA DE SISTEMAS');
+  ok(
+    sistemas.estructura === 'PROPEDEUTICO' &&
+      sistemas.ciclos.map((c) => `${c.desde}-${c.hasta}`).join() === '1-6,7-10' &&
+      sistemas.ciclos[0].oferta.nombre === 'TECNOLOGIA EN DESARROLLO DE SOFTWARE' &&
+      sistemas.conteo.unidades === 62,
+    'Ingeniería de Sistemas por ciclos conserva su base de conocimiento',
+  );
+  ok(
+    !arbol.facultades
+      .flatMap((f) => f.programas)
+      .some((p) => p.nombre === 'TECNOLOGIA EN DESARROLLO DE SOFTWARE'),
+    'un ciclo no aparece como programa aparte',
+  );
+  const rutaSis = `/api/programas/${sistemas.id}`;
+  const vinculadosEst = await admin.datos(`${rutaSis}/personas?rol=ESTUDIANTE`);
+  ok(
+    sistemas.conteo.docentes === 2 &&
+      vinculadosEst.total === 2 &&
+      vinculadosEst.datos.every((e) => e.semestre === 1),
+    'importar el consolidado vincula docentes y estudiantes con su semestre',
+  );
+  const porCiclo = new FormData();
+  porCiclo.append(
+    'archivo',
+    new Blob([await consolidado('Tecnología en Desarrollo de Software')]),
+    'ciclo.xlsx',
+  );
+  const vistaCiclo = await admin.datos('/api/importaciones/consolidado/previsualizar', {
+    metodo: 'POST',
+    form: porCiclo,
+  });
+  ok(
+    vistaCiclo.resumen.validas === 3 &&
+      vistaCiclo.resumen.programas.join() === 'TECNOLOGIA EN DESARROLLO DE SOFTWARE',
+    'los cursos de un ciclo usan la base de conocimiento de su programa',
+  );
+  const sinRegistrar = new FormData();
+  sinRegistrar.append(
+    'archivo',
+    new Blob([await consolidado('PROGRAMA QUE NO EXISTE')]),
+    'otro.xlsx',
+  );
+  const vistaOtro = await admin.datos('/api/importaciones/consolidado/previsualizar', {
+    metodo: 'POST',
+    form: sinRegistrar,
+  });
+  ok(
+    vistaOtro.resumen.validas === 0 &&
+      vistaOtro.resumen.programasSinRegistrar.join() === 'PROGRAMA QUE NO EXISTE',
+    'un programa sin registrar no se importa ni se crea solo',
+  );
+  const facultad = await crearDato('/api/facultades', { nombre: 'Facultad de prueba' });
+  ok(
+    (await enviar(admin, '/api/facultades', { nombre: 'Facultad de prueba' })).status === 409,
+    'no se duplica una facultad',
+  );
+  const completo = {
+    nombre: 'Especialización de prueba',
+    facultadId: facultad.id,
+    nivel: 'POSGRADO',
+    estructura: 'COMPLETO',
+    semestres: 2,
+    ciclos: [],
+  };
+  const posgrado = await crearDato('/api/programas', completo);
+  ok(
+    (await enviar(admin, '/api/programas', { ...completo, nombre: 'ESPECIALIZACION DE PRUEBA' }))
+      .status === 409,
+    'no se duplica un programa aunque cambien las tildes',
+  );
+  const porCiclos = {
+    ...completo,
+    nombre: 'Ingeniería de prueba',
+    nivel: 'PREGRADO',
+    estructura: 'PROPEDEUTICO',
+    semestres: 10,
+    ciclos: [
+      { tipo: 'TECNICO', nombre: 'Técnica de prueba', desde: 1, hasta: 4 },
+      { tipo: 'TECNOLOGICO', nombre: 'Tecnología de prueba', desde: 5, hasta: 7 },
+      { tipo: 'PROFESIONAL', nombre: '', desde: 8, hasta: 10 },
+    ],
+  };
+  const invalidos = await Promise.all(
+    [
+      { ...porCiclos, nivel: 'POSGRADO' },
+      { ...porCiclos, ciclos: porCiclos.ciclos.slice(1) },
+      { ...porCiclos, semestres: 9 },
+      { ...porCiclos, estructura: 'COMPLETO' },
+      {
+        ...porCiclos,
+        ciclos: porCiclos.ciclos.map((c, i) => (i === 1 ? { ...c, desde: 6 } : c)),
+      },
+    ].map((p) => enviar(admin, '/api/programas', p)),
+  );
+  ok(
+    invalidos.every((r) => r.status === 400),
+    'los ciclos deben ir en orden, ser de pregrado y cubrir todos los semestres',
+  );
+  const ingenieria = await crearDato('/api/programas', porCiclos);
+  const deCiclos = await admin.datos('/api/cursos/opciones');
+  const tecnica = deCiclos.programas.find((p) => p.nombre === 'TÉCNICA DE PRUEBA');
+  ok(
+    tecnica?.principalId === ingenieria.id,
+    'cada ciclo se puede ofertar en cursos y apunta a su programa',
+  );
+  const unidadEn = (programaId, semestre, nombre = 'Unidad propia del programa') =>
+    enviar(admin, '/api/curriculo/unidades', { programaId, nombre, semestre });
+  ok((await unidadEn(posgrado.id, 3)).status === 400, 'el semestre debe existir en el programa');
+  const u1 = await (await unidadEn(posgrado.id, 1)).json();
+  const u2 = await (await unidadEn(ingenieria.id, 2)).json();
+  ok(
+    u1.ciclo === null && u2.ciclo === 'TECNICO' && (await unidadEn(posgrado.id, 2)).status === 409,
+    'cada programa tiene su propia base: el nombre se repite entre programas, no dentro de uno',
+  );
+  ok(
+    (await admin.datos(`/api/curriculo/unidades?programaId=${posgrado.id}`)).length === 1 &&
+      (await unidadEn(tecnica.id, 1, 'Unidad en un ciclo')).status === 404,
+    'la base de conocimiento es del programa, no del ciclo',
+  );
+  ok(
+    (await enviar(admin, `/api/programas/${ingenieria.id}`, { ...completo, semestres: 1 }, 'PUT'))
+      .status === 409,
+    'no se recortan semestres que tienen unidades',
+  );
+  await admin.datos(`/api/programas/${ingenieria.id}`, {
+    metodo: 'PUT',
+    json: {
+      ...porCiclos,
+      ciclos: [
+        { ...porCiclos.ciclos[0], nombre: 'Técnica renombrada', hasta: 1 },
+        { ...porCiclos.ciclos[1], desde: 2 },
+        porCiclos.ciclos[2],
+      ],
+    },
+  });
+  const renombrada = (await admin.datos('/api/cursos/opciones')).programas.find(
+    (p) => p.id === tecnica.id,
+  );
+  ok(
+    renombrada?.nombre === 'TÉCNICA RENOMBRADA' &&
+      (await admin.datos(`/api/curriculo/unidades/${u2.id}`)).ciclo === 'TECNOLOGICO',
+    'editar los ciclos conserva su oferta y reubica las unidades',
+  );
+  const cursoEn = (programa, unidadId) =>
+    enviar(admin, '/api/cursos', {
+      periodoId: periodo.id,
+      unidadId,
+      docenteId,
+      sede: 'SEDE-PRUEBA',
+      programa,
+      grupo: 'P',
+      semestreOferta: 1,
+    });
+  ok(
+    (await cursoEn('ESPECIALIZACIÓN DE PRUEBA', 1)).status === 400 &&
+      (await cursoEn('PROGRAMA QUE NO EXISTE', 1)).status === 404,
+    'un curso solo usa unidades de su programa y no crea programas',
+  );
+  const planAntes = JSON.stringify(await admin.datos('/api/plan-mejoramiento'));
+  const cursoPos = await (await cursoEn('ESPECIALIZACIÓN DE PRUEBA', u1.id)).json();
+  const rutaPos = `/api/programas/${posgrado.id}/personas`;
+  const docentesPos = await admin.datos(`${rutaPos}?rol=DOCENTE`);
+  ok(
+    docentesPos.datos.some((d) => d.id === docenteId),
+    'asignar un curso vincula al docente',
+  );
+  const [panelBase, panelPos] = await Promise.all([
+    admin.datos('/api/resultados/panel'),
+    admin.datos(`/api/resultados/panel?programaId=${posgrado.id}`),
+  ]);
+  ok(
+    panelPos.cursos === 1 &&
+      panelBase.semestres.length === 10 &&
+      JSON.stringify(await admin.datos('/api/plan-mejoramiento')) === planAntes,
+    'los resultados de un programa no alteran los de otro',
+  );
+  ok(
+    (await admin.datos('/api/resultados/programas'))[0].id === sistemas.id,
+    'los resultados abren en el programa de la plataforma',
+  );
+  ok(
+    (await admin.pedir(`${rutaPos}/${docenteId}`, { metodo: 'DELETE' })).status === 409,
+    'no se desvincula a quien tiene cursos activos en el programa',
+  );
+  const candidatos = await admin.datos(
+    `/api/programas/${posgrado.id}/candidatos?rol=ESTUDIANTE&q=${encodeURIComponent('ana cruz')}`,
+  );
+  ok(
+    candidatos.length === 1 && candidatos[0].documento === '80000001',
+    'la búsqueda para vincular encuentra por palabras del nombre',
+  );
+  const vincularEst = (documentos, semestre) =>
+    admin.datos(rutaPos, {
+      metodo: 'POST',
+      json: { rol: 'ESTUDIANTE', documentos, semestre },
+    });
+  const lote1 = await vincularEst(['80000001', '80000002', '90000001'], 1);
+  const lote2 = await vincularEst(['80000001'], 2);
+  ok(
+    lote1.vinculados === 2 &&
+      lote1.noEncontrados.join() === '90000001' &&
+      lote2.yaEstaban === 1 &&
+      (await admin.datos(`${rutaPos}?rol=ESTUDIANTE&semestre=2`)).total === 1,
+    'se vinculan varios estudiantes a la vez y un docente no entra como estudiante',
+  );
+  ok(
+    (await enviar(admin, rutaPos, { rol: 'ESTUDIANTE', documentos: ['80000001'], semestre: 5 }))
+      .status === 400,
+    'el semestre del estudiante debe existir en el programa',
+  );
+  const idAna = await idDe('80000001');
+  await admin.datos(`${rutaPos}/${idAna}`, { metodo: 'DELETE' });
+  ok(
+    (await admin.datos(`${rutaPos}?rol=ESTUDIANTE`)).total === 1 &&
+      (await ana.datos('/api/mis-cursos')).length > 0,
+    'desvincular no afecta la cuenta ni sus otros cursos',
+  );
+  ok(
+    (await admin.pedir(`/api/programas/${posgrado.id}`, { metodo: 'DELETE' })).status === 409 &&
+      (await admin.pedir(`/api/facultades/${facultad.id}`, { metodo: 'DELETE' })).status === 409 &&
+      (await enviar(admin, `${rutaSis}/estado`, { activo: false }, 'PATCH')).status === 409,
+    'no se elimina lo que tiene información ni se inactiva el programa base',
+  );
+  const vacio = await crearDato('/api/programas', {
+    ...porCiclos,
+    nombre: 'Programa vacío',
+    ciclos: porCiclos.ciclos.map((c) => ({ ...c, nombre: c.nombre && `${c.nombre} dos` })),
+  });
+  await admin.datos(`/api/programas/${vacio.id}`, { metodo: 'DELETE' });
+  ok(
+    !(await admin.datos('/api/cursos/opciones')).programas.some((p) => /DOS$/.test(p.nombre)),
+    'eliminar un programa vacío elimina también sus ciclos',
+  );
+  await admin.datos(`/api/cursos/${cursoPos.id}`, { metodo: 'PATCH', json: { activo: false } });
+  ok(
+    (await docente.pedir('/api/facultades')).status === 403,
+    'solo el área administrativa ve las facultades',
+  );
+
   console.log('Usuarios, roles y permisos (RBAC y ABAC)');
   const roles = await admin.datos('/api/roles');
   ok(
@@ -1068,6 +1325,27 @@ async function main() {
     json: { anio: 2031, nombre: 'POA no permitido' },
   });
   ok(poaSinCrear.status === 403, 'RBAC: sin «crear» no crea planes del POA');
+  const rolFacultades = await admin.datos('/api/roles', {
+    metodo: 'POST',
+    json: { nombre: 'Consulta de facultades', permisos: ['facultades.ver'] },
+  });
+  await admin.datos('/api/usuarios', {
+    metodo: 'POST',
+    json: {
+      documento: '70000079',
+      nombreCompleto: 'PRUEBA LECTOR FACULTADES',
+      rolSistemaId: rolFacultades.id,
+    },
+  });
+  const lectorFac = new Cliente();
+  await lectorFac.entrar('70000079', '70000079prueba', 'lectorfac@example.test');
+  ok(
+    (await lectorFac.pedir(`${rutaSis}/personas?rol=DOCENTE`)).status === 200 &&
+      (await lectorFac.pedir(`${rutaSis}/candidatos?rol=DOCENTE&q=luis`)).status === 403 &&
+      (await enviar(lectorFac, `${rutaSis}/personas`, { rol: 'DOCENTE', documentos: ['90000001'] }))
+        .status === 403,
+    'RBAC: sin «vincular» consulta las personas pero no las vincula',
+  );
   const crearSinPermiso = await gestor.pedir('/api/usuarios', {
     metodo: 'POST',
     json: {

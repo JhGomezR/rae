@@ -1,4 +1,11 @@
-import { normalizarClave, nombreAmbiguo, normalizarNombreUnidad, Rol } from '@rae/shared';
+import {
+  leerSemestre,
+  MAX_SEMESTRES,
+  normalizarClave,
+  nombreAmbiguo,
+  normalizarNombreUnidad,
+  Rol,
+} from '@rae/shared';
 import ExcelJS from 'exceljs';
 
 export interface FilaConsolidado {
@@ -12,6 +19,20 @@ export interface FilaConsolidado {
   idDocente: string;
   docente: string;
   unidadId: number;
+}
+
+/** Programa (o ciclo) activo y las unidades de su base de conocimiento, por nombre normalizado. */
+export interface ProgramaConsolidado {
+  nombre: string;
+  principalId: number;
+  unidades: Map<string, { id: number; semestre: number }>;
+}
+
+/** Unidad del archivo que no está en la base de conocimiento de su programa. */
+export interface UnidadPendiente {
+  nombre: string;
+  programa: string;
+  programaId: number;
 }
 
 export interface ErrorFila {
@@ -53,7 +74,8 @@ const documento = (v: string) => v.replace(/\.0+$/, '').replace(/\D/g, '');
 export interface LecturaConsolidado {
   filas: FilaConsolidado[];
   errores: ErrorFila[];
-  unidadesSinEmparejar: string[];
+  unidadesSinEmparejar: UnidadPendiente[];
+  programasSinRegistrar: string[];
   ambiguos: number;
   totalFilas: number;
 }
@@ -61,7 +83,7 @@ export interface LecturaConsolidado {
 /** Lee y valida el archivo; no escribe en la base de datos. */
 export async function leerConsolidado(
   archivo: Buffer,
-  unidades: Map<string, number>,
+  programas: Map<string, ProgramaConsolidado>,
 ): Promise<LecturaConsolidado> {
   const libro = new ExcelJS.Workbook();
   await libro.xlsx.load(archivo as unknown as ArrayBuffer);
@@ -75,7 +97,8 @@ export async function leerConsolidado(
 
   const filas: FilaConsolidado[] = [];
   const errores: ErrorFila[] = [];
-  const sinPareja = new Set<string>();
+  const sinPareja = new Map<string, UnidadPendiente>();
+  const sinRegistrar = new Set<string>();
   const rolPorDocumento = new Map<string, Rol>();
   const ambiguos = new Set<string>();
   let totalFilas = 0;
@@ -92,14 +115,23 @@ export async function leerConsolidado(
     const estudiante = leer(COLUMNAS.estudiante);
     const docente = leer(COLUMNAS.docente);
     const periodo = leer(COLUMNAS.periodo);
-    const unidadId = unidades.get(normalizarNombreUnidad(unidad));
+    const nombrePrograma = leer(COLUMNAS.programa);
+    const programa = programas.get(normalizarNombreUnidad(nombrePrograma));
+    const encontrada = programa?.unidades.get(normalizarNombreUnidad(unidad));
 
     const falla = (motivo: string, valor: string) => errores.push({ fila: n, motivo, valor });
     if (!/^\d{4}-[12]$/.test(periodo)) return void falla('Periodo no válido', periodo);
     if (idEstudiante.length < 5) return void falla('Fila sin ID.ESTUDIANTE', unidad);
     if (idDocente.length < 5) return void falla('Fila sin ID.DOCENTE', unidad);
-    if (!unidadId) {
-      sinPareja.add(unidad);
+    if (!programa) {
+      sinRegistrar.add(nombrePrograma);
+      return void falla('Programa sin registrar en Facultades', nombrePrograma);
+    }
+    if (!encontrada) {
+      const { nombre, principalId: programaId } = programa;
+      const clave = `${programaId}|${normalizarNombreUnidad(unidad)}`;
+      if (!sinPareja.has(clave))
+        sinPareja.set(clave, { nombre: unidad, programa: nombre, programaId });
       return void falla('Unidad sin emparejar', unidad);
     }
     if ((rolPorDocumento.get(idEstudiante) ?? Rol.ESTUDIANTE) !== Rol.ESTUDIANTE) {
@@ -116,21 +148,23 @@ export async function leerConsolidado(
     filas.push({
       periodo,
       sede: leer(COLUMNAS.sede),
-      programa: leer(COLUMNAS.programa),
-      semestre: Number.parseInt(leer(COLUMNAS.semestre), 10) || 0,
+      programa: programa.nombre,
+      semestre:
+        Math.min(MAX_SEMESTRES, leerSemestre(leer(COLUMNAS.semestre))) || encontrada.semestre,
       grupo: leer(COLUMNAS.grupo).slice(0, 5),
       idEstudiante,
       estudiante,
       idDocente,
       docente,
-      unidadId,
+      unidadId: encontrada.id,
     });
   });
 
   return {
     filas,
     errores,
-    unidadesSinEmparejar: [...sinPareja],
+    unidadesSinEmparejar: [...sinPareja.values()],
+    programasSinRegistrar: [...sinRegistrar],
     ambiguos: ambiguos.size,
     totalFilas,
   };

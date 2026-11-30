@@ -30,6 +30,7 @@ const matriz = z.object({
   rol: z.enum(['DOCENTE', 'ESTUDIANTE']),
   momento: z.enum(['APRECIACION', 'ALCANCE']),
   periodoId: entero,
+  programaId: entero,
 });
 
 function aMomento(v: string): Momento {
@@ -51,12 +52,21 @@ export class ResultadosController {
     private readonly panel_: PanelService,
   ) {}
 
+  @Get('resultados/programas')
+  programas() {
+    return this.resultados.programas();
+  }
+
   @Get('resultados/panel')
   async panel(@Query(new ZodPipe(filtros)) f: z.output<typeof filtros>) {
-    const base = await this.resultados.panel(f.periodoId);
+    const programaId = await this.resultados.programa(f.programaId);
+    const base = await this.resultados.panel({ periodoId: f.periodoId, programaId });
     if (!base.periodo) return { ...base, estadisticas: null };
-    const enviadas = await this.resultados.cargar(base.periodo.id);
-    return { ...base, estadisticas: await this.panel_.calcular(base.periodo.id, enviadas) };
+    const enviadas = await this.resultados.cargar(base.periodo.id, undefined, { programaId });
+    return {
+      ...base,
+      estadisticas: await this.panel_.calcular(base.periodo.id, programaId, enviadas),
+    };
   }
 
   @Get('resultados/comparativo')
@@ -80,17 +90,17 @@ export class ResultadosController {
 
   @Get('plan-mejoramiento')
   verPlan(@Query(new ZodPipe(filtros)) f: z.output<typeof filtros>) {
-    return this.plan.calcular(f.periodoId);
+    return this.plan.calcular(f.periodoId, f.programaId);
   }
 
   @Get('reportes/matriz')
   exportarMatriz(@Query(new ZodPipe(matriz)) q: z.output<typeof matriz>, @Res() res: Response) {
-    return this.reportes.matriz(res, q.rol, q.momento, q.periodoId);
+    return this.reportes.matriz(res, q.rol, q.momento, q.periodoId, q.programaId);
   }
 
   @Get('reportes/plan-mejoramiento.pdf')
   exportarPlan(@Query(new ZodPipe(filtros)) f: z.output<typeof filtros>, @Res() res: Response) {
-    return this.reportes.planPdf(res, f.periodoId);
+    return this.reportes.planPdf(res, f.periodoId, f.programaId);
   }
 }
 

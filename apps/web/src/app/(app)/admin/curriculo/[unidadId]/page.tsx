@@ -20,7 +20,7 @@ interface Unidad {
   id: number;
   nombre: string;
   semestre: number;
-  ciclo: 'TECNOLOGICO' | 'PROFESIONAL';
+  programa: { id: number; nombre: string; semestres: number };
   editado: boolean;
   activo: boolean;
   competencias: Competencia[];
@@ -38,7 +38,6 @@ function DatosUnidad({
 }) {
   const [nombre, setNombre] = useState(u.nombre);
   const [semestre, setSemestre] = useState(String(u.semestre));
-  const [ciclo, setCiclo] = useState(u.ciclo);
   const { puede } = usePermisos();
   const guardar = async (cambio: Record<string, unknown>, ok: string) => {
     try {
@@ -85,27 +84,14 @@ function DatosUnidad({
             value={semestre}
             onChange={(e) => setSemestre(e.target.value)}
           >
-            {Array.from({ length: 10 }, (_, i) => (
+            {Array.from({ length: u.programa.semestres }, (_, i) => (
               <option key={i + 1}>{i + 1}</option>
             ))}
           </select>
         </label>
-        <label className="text-sm font-semibold">
-          Ciclo
-          <select
-            className="input mt-1 font-normal"
-            value={ciclo}
-            onChange={(e) => setCiclo(e.target.value as Unidad['ciclo'])}
-          >
-            <option value="TECNOLOGICO">Tecnológico</option>
-            <option value="PROFESIONAL">Profesional</option>
-          </select>
-        </label>
         <button
           className="btn btn-primary"
-          onClick={() =>
-            void guardar({ nombre, semestre: Number(semestre), ciclo }, 'Unidad guardada.')
-          }
+          onClick={() => void guardar({ nombre, semestre: Number(semestre) }, 'Unidad guardada.')}
         >
           Guardar
         </button>
@@ -158,8 +144,11 @@ export default function UnidadPage() {
     <Estado cargando={cargando && !u} error={error}>
       {u && (
         <div>
-          <Link href="/admin/curriculo" className="text-sm text-primary">
-            ← Base de conocimiento
+          <Link
+            href={`/admin/curriculo?programa=${u.programa.id}`}
+            className="text-sm text-primary"
+          >
+            ← Base de conocimiento · {u.programa.nombre}
           </Link>
           <Encabezado
             titulo={u.nombre}

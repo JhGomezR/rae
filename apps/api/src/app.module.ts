@@ -15,6 +15,7 @@ import { AuthService } from './modules/auth/auth.service';
 import { CurriculoModule } from './modules/curriculo/curriculo.module';
 import { CursosModule } from './modules/cursos/cursos.module';
 import { EncuestasModule } from './modules/encuestas/encuestas.module';
+import { FacultadesModule } from './modules/facultades/facultades.module';
 import { InformesModule } from './modules/informes/informes.module';
 import { MatriculasModule } from './modules/matriculas/matriculas.module';
 import { NotificacionesModule } from './modules/notificaciones/notificaciones.module';
@@ -41,6 +42,7 @@ import { UsuariosModule } from './modules/usuarios/usuarios.controller';
     }),
     SaludModule,
     UsuariosModule,
+    FacultadesModule,
     CurriculoModule,
     PeriodosModule,
     MatriculasModule,

@@ -38,7 +38,10 @@ export async function datosInicialesProgramador(
   }
   const curso = await prisma.curso.findFirst({
     where: { id: cursoId, docenteId },
-    include: { unidad: true, programa: true },
+    include: {
+      unidad: true,
+      programa: { include: { facultad: { select: { nombre: true } } } },
+    },
   });
   if (!curso) throw new BadRequestException('El curso no es tuyo.');
   if (curso.periodoId !== periodo.id) {
@@ -65,7 +68,7 @@ export async function datosInicialesProgramador(
   ]);
   const base = anterior ? datosProgramadorSchema.parse(anterior.datos) : null;
   const datos = datosProgramadorSchema.parse({
-    facultad: base?.facultad || FACULTAD_POR_DEFECTO,
+    facultad: base?.facultad || curso.programa.facultad?.nombre || FACULTAD_POR_DEFECTO,
     programa: curso.programa.nombre,
     unidad: curso.unidad.nombre,
     grupo: curso.grupo,

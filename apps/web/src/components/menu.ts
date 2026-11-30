@@ -138,13 +138,14 @@ export const MODULOS: Modulo[] = [
   {
     id: 'academica',
     nombre: 'Gestión académica',
-    descripcion: 'Currículo, periodos y cursos',
+    descripcion: 'Facultades, currículo y cursos',
     transversal: true,
     categorias: {
       ADMIN: [
         {
-          nombre: 'Currículo',
+          nombre: 'Programas',
           enlaces: [
+            { href: '/admin/facultades', texto: 'Facultades', permiso: 'facultades.ver' },
             {
               href: '/admin/curriculo',
               texto: 'Base de conocimiento',

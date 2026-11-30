@@ -49,9 +49,22 @@ enum NivelPregunta {
   DOCENTE
 }
 
+/// Ciclos propedéuticos, en orden: técnico profesional, tecnológico y profesional.
 enum Ciclo {
+  TECNICO
   TECNOLOGICO
   PROFESIONAL
+}
+
+enum NivelFormacion {
+  PREGRADO
+  POSGRADO
+}
+
+/// PROPEDEUTICO = por ciclos; COMPLETO = un solo plan, sin ciclos.
+enum EstructuraPrograma {
+  PROPEDEUTICO
+  COMPLETO
 }
 
 enum TipoEstrategia {
@@ -108,6 +121,7 @@ model Usuario {
   notificaciones    NotificacionOutbox[]
   informesDocente   InformeDocente[]     @relation("InformeDocente")
   informesRevisados InformeDocente[]     @relation("InformeRevisor")
+  programas         ProgramaUsuario[]
   rolSistema        RolSistema?          @relation(fields: [rolSistemaId], references: [id], onDelete: SetNull)
 
   @@index([rol])
@@ -144,11 +158,62 @@ model Sede {
   cursos Curso[]
 }
 
+model Facultad {
+  id        Int        @id @default(autoincrement())
+  nombre    String     @unique @db.VarChar(200)
+  activo    Boolean    @default(true)
+  programas Programa[]
+}
+
+/// Programa académico. Los ciclos intermedios de un programa propedéutico también son filas de
+/// esta tabla (los cursos conservan el nombre de su ciclo), enlazadas por `CicloPrograma.oferta`.
+/// La base de conocimiento y las personas vinculadas son siempre del programa principal.
 model Programa {
-  id     Int     @id @default(autoincrement())
-  nombre String  @unique @db.VarChar(120)
-  ciclo  Ciclo
-  cursos Curso[]
+  id         Int                @id @default(autoincrement())
+  nombre     String             @unique @db.VarChar(120)
+  ciclo      Ciclo?
+  facultadId Int?
+  nivel      NivelFormacion     @default(PREGRADO)
+  estructura EstructuraPrograma @default(COMPLETO)
+  semestres  Int                @default(10)
+  activo     Boolean            @default(true)
+  facultad   Facultad?          @relation(fields: [facultadId], references: [id], onDelete: Restrict)
+  ciclos     CicloPrograma[]    @relation("CiclosPrograma")
+  cicloDe    CicloPrograma?     @relation("OfertaCiclo")
+  unidades   UnidadFormacion[]
+  alias      AliasUnidad[]
+  personas   ProgramaUsuario[]
+  cursos     Curso[]
+
+  @@index([facultadId])
+}
+
+model CicloPrograma {
+  id         Int      @id @default(autoincrement())
+  programaId Int
+  tipo       Ciclo
+  desde      Int
+  hasta      Int
+  /// Nombre con el que se ofertan los cursos del ciclo; el último es el propio programa.
+  ofertaId   Int      @unique
+  programa   Programa @relation("CiclosPrograma", fields: [programaId], references: [id], onDelete: Cascade)
+  oferta     Programa @relation("OfertaCiclo", fields: [ofertaId], references: [id], onDelete: Restrict)
+
+  @@unique([programaId, tipo])
+}
+
+/// Docentes y estudiantes vinculados a un programa (el tipo lo da el rol del usuario).
+model ProgramaUsuario {
+  programaId Int
+  usuarioId  Int
+  /// Solo estudiantes: semestre que cursan.
+  semestre   Int?
+  creadoEn   DateTime @default(now())
+  programa   Programa @relation(fields: [programaId], references: [id], onDelete: Cascade)
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@id([programaId, usuarioId])
+  @@index([usuarioId])
 }
 
 model Periodo {
@@ -170,26 +235,35 @@ model Periodo {
 
 model UnidadFormacion {
   id               Int     @id
+  programaId       Int
   nombre           String  @db.VarChar(150)
-  nombreClave      String  @unique @db.VarChar(150)
+  nombreClave      String  @db.VarChar(150)
   semestre         Int
-  ciclo            Ciclo
+  /// Según los ciclos del programa; vacío si el programa no tiene ciclos.
+  ciclo            Ciclo?
   archivosSyllabus Json
   editado          Boolean @default(false)
   activo           Boolean @default(true)
 
+  programa        Programa            @relation(fields: [programaId], references: [id], onDelete: Restrict)
   competencias    CompetenciaUnidad[]
   items           ItemEvaluable[]
   alias           AliasUnidad[]
   cursos          Curso[]
   recomendaciones Recomendacion[]
+
+  @@unique([programaId, nombreClave])
 }
 
 model AliasUnidad {
-  id       Int             @id @default(autoincrement())
-  alias    String          @unique @db.VarChar(150)
-  unidadId Int
-  unidad   UnidadFormacion @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+  id         Int             @id @default(autoincrement())
+  programaId Int
+  alias      String          @db.VarChar(150)
+  unidadId   Int
+  programa   Programa        @relation(fields: [programaId], references: [id], onDelete: Cascade)
+  unidad     UnidadFormacion @relation(fields: [unidadId], references: [id], onDelete: Cascade)
+
+  @@unique([programaId, alias])
 }
 
 model CompetenciaUnidad {

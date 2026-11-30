@@ -161,20 +161,21 @@ export class PlanService {
     private readonly resultados: ResultadosService,
   ) {}
 
-  async calcular(periodoId?: number) {
+  async calcular(periodoId?: number, programa?: number) {
     const periodo = await this.resultados.periodo(periodoId);
     if (!periodo) return { periodo: null, caracteristicas: [] };
+    const programaId = await this.resultados.programa(programa);
     const [encuestas, totalUnidades, seguimientos, items, caracteristicas] = await Promise.all([
-      this.resultados.cargar(periodo.id),
-      this.prisma.unidadFormacion.count({ where: { activo: true } }),
+      this.resultados.cargar(periodo.id, undefined, { programaId }),
+      this.prisma.unidadFormacion.count({ where: { activo: true, programaId } }),
       this.prisma.seguimientoRecomendacion.findMany({
-        where: { curso: { periodoId: periodo.id } },
+        where: { curso: { periodoId: periodo.id, unidad: { programaId } } },
         select: { estado: true },
       }),
       this.prisma.itemEvaluable.findMany({
         where: {
           activo: true,
-          unidad: { activo: true },
+          unidad: { activo: true, programaId },
           competencia: { codigo: { not: null }, activo: true },
         },
         select: { id: true, unidadId: true, competencia: { select: { codigo: true } } },

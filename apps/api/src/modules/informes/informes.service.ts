@@ -46,16 +46,20 @@ export class InformesService {
   private async datos(periodoId?: number) {
     const periodo = await this.resultados.periodo(periodoId);
     if (!periodo) return null;
+    // Los informes institucionales son del programa base (Ingeniería de Sistemas por ciclos).
+    const programaId = await this.resultados.programa();
     const [encuestas, totalUnidades, recomendacionesPeriodo, seguimientos, plan, ajustes] =
       await Promise.all([
-        this.resultados.cargar(periodo.id),
-        this.prisma.unidadFormacion.count({ where: { activo: true } }),
-        this.prisma.recomendacion.count({ where: { periodoId: periodo.id } }),
+        this.resultados.cargar(periodo.id, undefined, { programaId }),
+        this.prisma.unidadFormacion.count({ where: { activo: true, programaId } }),
+        this.prisma.recomendacion.count({
+          where: { periodoId: periodo.id, unidad: { programaId } },
+        }),
         this.prisma.seguimientoRecomendacion.findMany({
-          where: { curso: { periodoId: periodo.id } },
+          where: { curso: { periodoId: periodo.id, unidad: { programaId } } },
           select: { estado: true },
         }),
-        this.plan.calcular(periodo.id),
+        this.plan.calcular(periodo.id, programaId),
         this.prisma.informeAjuste.findMany({ where: { periodoId: periodo.id } }),
       ]);
     const caracteristica = plan.caracteristicas.find((c) => c.numeros === '22,23,24');

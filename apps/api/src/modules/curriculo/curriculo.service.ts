@@ -1,73 +1,17 @@
-import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
-import { NivelPregunta, normalizarNombreUnidad } from '@rae/shared';
-import { z } from 'zod';
+import { cicloDeSemestre, NivelPregunta, normalizarNombreUnidad } from '@rae/shared';
 import { ITEM_VIGENTE } from '../../common/vigencia';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { RESUMEN_PROGRAMA } from '../facultades/facultades.service';
+import { ES_PRINCIPAL } from '../facultades/programas.consultas';
+import type { DatosCurriculo as Datos } from './curriculo.esquemas';
 import { restaurarUnidad } from './sembrar-curriculo';
-
-const texto = z.string().trim().min(5, 'Escribe un texto más completo.').max(2000);
-const capacidad = z.string().trim().min(3, 'Escribe la afirmación.').max(500);
-const codigo = z
-  .string()
-  .trim()
-  .toUpperCase()
-  .regex(/^C[GE]\d{2}$/, 'Usa el formato CG01 o CE01.');
-
-export const esquemas = {
-  unidadCrear: z.object({
-    nombre: z.string().trim().min(3).max(150),
-    semestre: z.number().int().min(1).max(10),
-    ciclo: z.enum(['TECNOLOGICO', 'PROFESIONAL']),
-  }),
-  unidadEditar: z.object({
-    nombre: z.string().trim().min(3).max(150).optional(),
-    semestre: z.number().int().min(1).max(10).optional(),
-    ciclo: z.enum(['TECNOLOGICO', 'PROFESIONAL']).optional(),
-    activo: z.boolean().optional(),
-  }),
-  competenciaCrear: z.object({
-    codigo: codigo.optional(),
-    tipo: z.enum(['GENERICA', 'ESPECIFICA']),
-    texto,
-    tituloCorto: z.string().trim().min(3).max(200),
-    capacidad,
-  }),
-  competenciaEditar: z.object({
-    codigo: codigo.nullable().optional(),
-    tipo: z.enum(['GENERICA', 'ESPECIFICA']).optional(),
-    texto: texto.optional(),
-    tituloCorto: z.string().trim().min(3).max(200).optional(),
-    activo: z.boolean().optional(),
-  }),
-  itemCrear: z
-    .object({
-      tipo: z.enum(['OBJETIVO', 'RA', 'RAE']),
-      competenciaUnidadId: z.number().int().optional(),
-      texto,
-      capacidad,
-    })
-    .refine((d) => d.tipo !== 'RA' || d.competenciaUnidadId, {
-      message: 'Un resultado de aprendizaje necesita su competencia.',
-      path: ['competenciaUnidadId'],
-    }),
-  itemEditar: z.object({
-    texto: texto.optional(),
-    capacidad: capacidad.optional(),
-    activo: z.boolean().optional(),
-  }),
-  pregunta: z
-    .object({
-      enunciado: z.string().trim().min(5).max(2000),
-      opciones: z.array(z.string().trim().min(1).max(500)).min(2).max(6),
-      indiceCorrecta: z.number().int().min(0),
-    })
-    .refine((p) => p.indiceCorrecta < p.opciones.length, {
-      message: 'La respuesta correcta debe ser una de las opciones.',
-      path: ['indiceCorrecta'],
-    }),
-};
-type Datos<K extends keyof typeof esquemas> = z.output<(typeof esquemas)[K]>;
 
 /** CG → genérica y CE → específica, siempre; sin código manda lo que elija el administrador. */
 const tipoPorCodigo = (c: string | null | undefined, tipo: 'GENERICA' | 'ESPECIFICA') =>
@@ -79,8 +23,21 @@ const claveNueva = (prefijo: string) =>
 export class CurriculoService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async listar() {
+  /** Programas con base de conocimiento (los ciclos comparten la de su programa). */
+  programas() {
+    return this.prisma.programa.findMany({
+      where: ES_PRINCIPAL,
+      select: {
+        ...RESUMEN_PROGRAMA,
+        _count: { select: { unidades: { where: { activo: true } } } },
+      },
+      orderBy: [{ activo: 'desc' }, { nombre: 'asc' }],
+    });
+  }
+
+  async listar(f: Datos<'filtro'> = {}) {
     const unidades = await this.prisma.unidadFormacion.findMany({
+      where: f.programaId ? { programaId: f.programaId } : {},
       orderBy: [{ semestre: 'asc' }, { id: 'asc' }],
       include: { items: { where: ITEM_VIGENTE, select: { seccion: true } } },
     });
@@ -99,6 +56,7 @@ export class CurriculoService {
     const u = await this.prisma.unidadFormacion.findUnique({
       where: { id },
       include: {
+        programa: { select: { id: true, nombre: true, semestres: true } },
         competencias: { orderBy: { orden: 'asc' } },
         items: { orderBy: { orden: 'asc' }, include: { preguntas: true } },
       },
@@ -107,23 +65,40 @@ export class CurriculoService {
     return u;
   }
 
-  private async nombreLibre(nombre: string, excepto?: number) {
+  private async nombreLibre(programaId: number, nombre: string, excepto?: number) {
     const nombreClave = normalizarNombreUnidad(nombre);
-    const otra = await this.prisma.unidadFormacion.findUnique({ where: { nombreClave } });
+    const otra = await this.prisma.unidadFormacion.findUnique({
+      where: { programaId_nombreClave: { programaId, nombreClave } },
+    });
     if (otra && otra.id !== excepto) {
-      throw new ConflictException('Ya existe una unidad con ese nombre.');
+      throw new ConflictException('Ya existe una unidad con ese nombre en el programa.');
     }
     return nombreClave;
   }
 
+  /** El semestre debe existir en el programa; de él sale el ciclo (si el programa los tiene). */
+  private async cicloPara(programaId: number, n: number) {
+    const p = await this.prisma.programa.findFirst({
+      where: { id: programaId, ...ES_PRINCIPAL },
+      select: { semestres: true, ciclos: { select: { tipo: true, desde: true, hasta: true } } },
+    });
+    if (!p) throw new NotFoundException('Programa no encontrado.');
+    if (n > p.semestres) {
+      throw new BadRequestException(`El programa tiene ${p.semestres} semestres.`);
+    }
+    return cicloDeSemestre(p.ciclos, n)?.tipo ?? null;
+  }
+
   async crearUnidad(d: Datos<'unidadCrear'>) {
-    const nombreClave = await this.nombreLibre(d.nombre);
+    const ciclo = await this.cicloPara(d.programaId, d.semestre);
+    const nombreClave = await this.nombreLibre(d.programaId, d.nombre);
     const ultima = await this.prisma.unidadFormacion.aggregate({ _max: { id: true } });
     return this.prisma.unidadFormacion.create({
       data: {
         ...d,
         id: (ultima._max.id ?? 0) + 1,
         nombreClave,
+        ciclo,
         archivosSyllabus: [],
         editado: true,
       },
@@ -131,11 +106,16 @@ export class CurriculoService {
   }
 
   async editarUnidad(id: number, d: Datos<'unidadEditar'>) {
-    await this.unidad(id);
-    const nombreClave = d.nombre ? await this.nombreLibre(d.nombre, id) : undefined;
+    const u = await this.unidad(id);
+    const nombreClave = d.nombre ? await this.nombreLibre(u.programaId, d.nombre, id) : undefined;
+    // También al restaurar: el programa pudo quedar con menos semestres.
+    const ciclo =
+      d.semestre !== undefined || d.activo
+        ? { ciclo: await this.cicloPara(u.programaId, d.semestre ?? u.semestre) }
+        : {};
     return this.prisma.unidadFormacion.update({
       where: { id },
-      data: { ...d, ...(nombreClave ? { nombreClave } : {}), editado: true },
+      data: { ...d, ...ciclo, ...(nombreClave ? { nombreClave } : {}), editado: true },
     });
   }
 
